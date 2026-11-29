@@ -48,8 +48,8 @@ const comptable = await openSession("revue-comptable");
 const autreDemo = await openSession("propriétaire");
 
 // ── Rattachement du comptable par le vrai tunnel ─────────────────────────────
-const equipe = await titulaire.call("/api/team/comptable");
-const dejaLie = JSON.stringify(equipe.body ?? {}).includes(comptable.userId);
+const lienAvant = await rest(comptable, `team_members?member_id=eq.${comptable.userId}&owner_id=eq.${titulaire.userId}&status=eq.active&select=id`);
+const dejaLie = Array.isArray(lienAvant.corps) && lienAvant.corps.length > 0;
 if (!dejaLie) {
   const inv = await titulaire.call("/api/team/comptable", {
     method: "POST",
