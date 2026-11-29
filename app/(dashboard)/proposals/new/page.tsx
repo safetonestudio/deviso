@@ -13,6 +13,7 @@ import { DicteeVocale } from "@/components/DicteeVocale";
 import { pluriel } from "@/lib/pluriel";
 import { ChoixNature } from "@/components/ChoixNature";
 import type { NatureLigne } from "@/lib/nature-operation";
+import { euros } from "@/lib/format";
 
 type Step = "brief" | "review" | "client";
 
@@ -316,8 +317,6 @@ export default function NewProposalPage() {
     }
   };
 
-  const fmt = (n: number) =>
-    new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
 
   const inputCls = "w-full text-sm px-3 py-2 rounded-lg border border-ds-border bg-ds-elevated text-ink focus:outline-hidden focus:ring-1 focus:ring-brand-400 placeholder:text-gray-600";
 
@@ -551,7 +550,7 @@ export default function NewProposalPage() {
                                 <div className="text-sm font-medium text-gray-200">{item.name}</div>
                                 <div className="flex justify-between items-center mt-0.5">
                                   <span className="text-xs text-gray-500">{item.unit || "forfait"}</span>
-                                  <span className="text-xs font-semibold text-gray-300">{fmt(item.unit_price)}</span>
+                                  <span className="text-xs font-semibold text-gray-300">{euros(item.unit_price)}</span>
                                 </div>
                               </button>
                             ))}
@@ -572,7 +571,7 @@ export default function NewProposalPage() {
                                 </div>
                                 <div className="flex justify-between items-center mt-0.5">
                                   <span className="text-xs text-violet-400/70">Choisir la durée →</span>
-                                  <span className="text-xs font-semibold text-gray-300">{fmt(item.unit_price)}/h</span>
+                                  <span className="text-xs font-semibold text-gray-300">{euros(item.unit_price)}/h</span>
                                 </div>
                               </button>
                             ))}
@@ -605,19 +604,19 @@ export default function NewProposalPage() {
               </div>
               <div className="space-y-1 text-sm">
                 <div className="flex justify-between text-gray-400">
-                  <span>Total HT</span><span className="font-medium text-gray-200">{fmt(generated.total_ht)}</span>
+                  <span>Total HT</span><span className="font-medium text-gray-200">{euros(generated.total_ht)}</span>
                 </div>
                 {ventilationTva(generated.items, generated.tva_rate).multiTaux ? (
                   ventilationTva(generated.items, generated.tva_rate).groupes.map((g, gi) => (
                     <div className="flex justify-between text-gray-400" key={gi}>
                       <span>TVA {g.taux}%</span>
-                      <span className="font-medium text-gray-200">{fmt(g.montant_tva)}</span>
+                      <span className="font-medium text-gray-200">{euros(g.montant_tva)}</span>
                     </div>
                   ))
                 ) : generated.tva_rate > 0 ? (
                   <div className="flex justify-between text-gray-400">
                     <span>TVA {generated.tva_rate}%</span>
-                    <span className="font-medium text-gray-200">{fmt(generated.total_ttc - generated.total_ht)}</span>
+                    <span className="font-medium text-gray-200">{euros(generated.total_ttc - generated.total_ht)}</span>
                   </div>
                 ) : (
                   <div className="flex justify-between text-gray-500 text-xs italic">
@@ -626,7 +625,7 @@ export default function NewProposalPage() {
                 )}
                 <div className="flex justify-between font-semibold text-base text-ink pt-1 border-t border-ds-border">
                   <span>Total {generated.tva_rate > 0 ? "TTC" : "net"}</span>
-                  <span className="text-indigo-400">{fmt(generated.total_ttc)}</span>
+                  <span className="text-indigo-400">{euros(generated.total_ttc)}</span>
                 </div>
               </div>
             </div>
@@ -760,7 +759,7 @@ export default function NewProposalPage() {
             <div className="font-semibold text-gray-300 mb-2">Récapitulatif</div>
             <div className="text-gray-400 space-y-1">
               <div>{generated.title}</div>
-              <div>{pluriel(generated.items.length, "ligne")} · Total {generated.tva_rate > 0 ? "TTC" : "net"} {fmt(generated.total_ttc)}</div>
+              <div>{pluriel(generated.items.length, "ligne")} · Total {generated.tva_rate > 0 ? "TTC" : "net"} {euros(generated.total_ttc)}</div>
               <div>Validité : {generated.valid_days} jours · TVA : {generated.tva_rate === 0 ? "non applicable (franchise)" : `${generated.tva_rate}%`}</div>
             </div>
           </div>
@@ -784,7 +783,7 @@ export default function NewProposalPage() {
               <h3 className="font-semibold text-ink text-sm">Durée de la prestation</h3>
             </div>
             <p className="text-xs text-gray-500 mb-5">
-              <span className="text-gray-300 font-medium">{pendingHourlyItem.name}</span> · {fmt(pendingHourlyItem.unit_price)}/h
+              <span className="text-gray-300 font-medium">{pendingHourlyItem.name}</span> · {euros(pendingHourlyItem.unit_price)}/h
             </p>
 
             <div className="grid grid-cols-2 gap-3 mb-4">
@@ -820,10 +819,10 @@ export default function NewProposalPage() {
                 <div className="flex justify-between items-center">
                   <span className="text-violet-300 text-xs">
                     {durationHours > 0 && `${durationHours}h`}{durationMinutes > 0 && `${durationMinutes}min`}
-                    {" "}× {fmt(pendingHourlyItem.unit_price)}/h
+                    {" "}× {euros(pendingHourlyItem.unit_price)}/h
                   </span>
                   <span className="font-semibold text-ink">
-                    {fmt((durationHours + durationMinutes / 60) * pendingHourlyItem.unit_price)}
+                    {euros((durationHours + durationMinutes / 60) * pendingHourlyItem.unit_price)}
                   </span>
                 </div>
               </div>

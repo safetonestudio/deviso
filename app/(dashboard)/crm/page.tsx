@@ -10,14 +10,12 @@ import { GuidedTourBanner } from "@/components/GuidedTourBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { BarreRecherche } from "@/components/ui/BarreRecherche";
 import { ClientCarte, type ClientData, type CRMProposal, type CRMInvoice } from "@/components/crm/ClientCarte";
+import { euros } from "@/lib/format";
 
 function clientKey(name: string | null, email: string | null): string {
   return email?.toLowerCase().trim() || name?.toLowerCase().trim() || "inconnu";
 }
 
-function fmt(amount: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(amount);
-}
 
 export default function CRMPage() {
   const [proposals, setProposals] = useState<CRMProposal[]>([]);
@@ -147,7 +145,7 @@ export default function CRMPage() {
         {[
           { label: "Clients", value: totalClients, icon: Users as LucideIcon, large: false },
           { label: "Devis signés", value: totalSigned, icon: CircleCheck as LucideIcon, large: false },
-          { label: "CA encaissé HT", value: fmt(totalCA), icon: Euro as LucideIcon, large: true },
+          { label: "CA encaissé HT", value: euros(totalCA), icon: Euro as LucideIcon, large: true },
         ].map((s) => (
           <KpiCard
             key={s.label}

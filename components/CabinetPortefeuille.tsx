@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ExportPortefeuille } from "@/components/cabinet/ExportPortefeuille";
+import { euros } from "@/lib/format";
 
 // Forme locale (et non un import de lib/cabinet-dossiers) : ce composant est
 // envoye au navigateur, il ne doit rien tirer du code serveur.
@@ -23,8 +24,6 @@ const ETAT: Record<Niveau, { libelle: string; puce: string; point: string }> = {
   vert: { libelle: "À jour", puce: "bg-emerald-500/12 text-emerald-400 border-emerald-500/25", point: "bg-emerald-500" },
 };
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
 
 const plurielPoint = (n: number) => `${n} autre${n > 1 ? "s" : ""} point${n > 1 ? "s" : ""}`;
 
@@ -152,11 +151,11 @@ export function CabinetPortefeuille({
                     </div>
                     <div className="lg:text-right">
                       <dt className="lg:hidden text-[13px] text-gray-400">CA HT du mois</dt>
-                      <dd className="text-gray-200 font-medium">{eur(d.caHtMois)}</dd>
+                      <dd className="text-gray-200 font-medium">{euros(d.caHtMois)}</dd>
                     </div>
                     <div className="lg:text-right">
                       <dt className="lg:hidden text-[13px] text-gray-400">CA HT {annee}</dt>
-                      <dd className="text-ink font-semibold">{eur(d.caHtAnnee)}</dd>
+                      <dd className="text-ink font-semibold">{euros(d.caHtAnnee)}</dd>
                     </div>
                   </dl>
                   <svg className="hidden lg:block w-4 h-4 text-gray-600 group-hover:text-gray-300 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">

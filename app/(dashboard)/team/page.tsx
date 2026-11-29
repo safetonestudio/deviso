@@ -9,6 +9,7 @@ import {
   Mail, Crown, Send, Check, Hourglass, SlidersHorizontal,
 } from "lucide-react";
 import { GrillePermissions, type PermissionsMembre } from "@/components/PermissionsMembre";
+import { eurosEntiers, dateMoisCourt } from "@/lib/format";
 
 interface Member {
   id: string;
@@ -56,17 +57,7 @@ interface GlobalStats {
   members_count: number;
 }
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", {
-    style: "currency", currency: "EUR", maximumFractionDigits: 0,
-  }).format(n);
-}
 
-function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris",
-    day: "2-digit", month: "short", year: "numeric",
-  });
-}
 
 function initials(name: string) {
   return name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
@@ -200,8 +191,8 @@ export default function TeamPage() {
       {global && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
-            { label: "CA encaissé HT", value: fmt(global.ca_encaisse), icon: TrendingUp },
-            { label: "Pipeline ouvert", value: fmt(global.ca_pipeline), icon: Send },
+            { label: "CA encaissé HT", value: eurosEntiers(global.ca_encaisse), icon: TrendingUp },
+            { label: "Pipeline ouvert", value: eurosEntiers(global.ca_pipeline), icon: Send },
             { label: "Devis signés", value: `${global.proposals_signed} / ${global.proposals_sent}`, icon: CheckCircle2 },
             { label: "Conversion équipe", value: `${global.conversion_rate}%`, icon: FileText },
           ].map(({ label, value, icon }) => (
@@ -262,8 +253,8 @@ export default function TeamPage() {
                 </div>
                 <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3">
                   {[
-                    { label: "CA encaissé HT", value: fmt(member.stats.ca_encaisse), color: "text-emerald-400" },
-                    { label: "Pipeline", value: fmt(member.stats.ca_pipeline), color: "text-indigo-400" },
+                    { label: "CA encaissé HT", value: eurosEntiers(member.stats.ca_encaisse), color: "text-emerald-400" },
+                    { label: "Pipeline", value: eurosEntiers(member.stats.ca_pipeline), color: "text-indigo-400" },
                     { label: "Devis total", value: String(member.stats.proposals_total), color: "text-ink" },
                     { label: "Signés", value: String(member.stats.proposals_signed), color: "text-emerald-400" },
                     { label: "En cours", value: String(member.stats.proposals_pending), color: "text-blue-400" },
@@ -373,8 +364,8 @@ export default function TeamPage() {
                     <div className="min-w-0 flex-1">
                       <p className="font-medium text-ink text-sm break-all">{m.email}</p>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        Invité le {fmtDate(m.invited_at)}
-                        {m.accepted_at ? ` · rejoint le ${fmtDate(m.accepted_at)}` : ""}
+                        Invité le {dateMoisCourt(m.invited_at)}
+                        {m.accepted_at ? ` · rejoint le ${dateMoisCourt(m.accepted_at)}` : ""}
                       </p>
                     </div>
                     <span className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
@@ -437,7 +428,7 @@ export default function TeamPage() {
                       <td className="px-4 py-3">
                         <div className="font-medium text-ink">{m.email}</div>
                         {m.accepted_at && (
-                          <div className="text-xs text-gray-500">Rejoint le {fmtDate(m.accepted_at)}</div>
+                          <div className="text-xs text-gray-500">Rejoint le {dateMoisCourt(m.accepted_at)}</div>
                         )}
                       </td>
                       <td className="px-4 py-3 text-center">
@@ -451,7 +442,7 @@ export default function TeamPage() {
                             : <span className="inline-flex items-center gap-1"><Hourglass size={12} className="shrink-0" />En attente</span>}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right text-gray-500 text-xs">{fmtDate(m.invited_at)}</td>
+                      <td className="px-4 py-3 text-right text-gray-500 text-xs">{dateMoisCourt(m.invited_at)}</td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         {isOwner && (
                           <div className="inline-flex items-center gap-4">

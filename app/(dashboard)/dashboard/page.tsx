@@ -24,6 +24,7 @@ import { echeanceDossier } from "@/lib/cabinet-tva-calendrier";
 import type { FactureCabinet } from "@/lib/cabinet-dossiers";
 import { accord } from "@/lib/pluriel";
 import { Receipt, FileText, ArrowRight, Plus, Wallet, Hourglass, CircleCheck, FileSignature } from "lucide-react";
+import { eurosEntiers } from "@/lib/format";
 
 const PROPOSAL_STATUS: Record<string, { label: string; color: string }> = {
   draft:    { label: "Brouillon",  color: "bg-ds-elevated text-gray-400" },
@@ -40,9 +41,6 @@ const INVOICE_STATUS: Record<string, { label: string; color: string }> = {
   cancelled: { label: "Annulée",    color: "bg-red-500/10 text-red-400" },
 };
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
-}
 function daysSince(dateStr: string) {
   return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86_400_000);
 }
@@ -330,15 +328,15 @@ export default async function DashboardPage() {
           icon={Wallet}
           visuel={caToCollect > 0 ? (
             <BarreParts
-              description={`Encours : ${fmt(caToCollect - overdueAmount)} à jour, ${fmt(overdueAmount)} en retard`}
+              description={`Encours : ${eurosEntiers(caToCollect - overdueAmount)} à jour, ${eurosEntiers(overdueAmount)} en retard`}
               parts={[
-                { valeur: caToCollect - overdueAmount, classe: "bg-indigo-500", libelle: `À jour ${fmt(caToCollect - overdueAmount)}` },
-                { valeur: overdueAmount, classe: "bg-amber-500", libelle: `En retard ${fmt(overdueAmount)}` },
+                { valeur: caToCollect - overdueAmount, classe: "bg-indigo-500", libelle: `À jour ${eurosEntiers(caToCollect - overdueAmount)}` },
+                { valeur: overdueAmount, classe: "bg-amber-500", libelle: `En retard ${eurosEntiers(overdueAmount)}` },
               ]}
             />
           ) : undefined}
           label="Encours à encaisser"
-          value={fmt(caToCollect)}
+          value={eurosEntiers(caToCollect)}
           point={overdueAmount > 0 ? "alerte" : "neutre"}
           trend={caToCollect > 0 ? undefined : sentInvoices.length > 0 ? `${sentInvoices.length} facture${sentInvoices.length > 1 ? "s" : ""} envoyée${sentInvoices.length > 1 ? "s" : ""}` : "Aucune en attente"}
         />
@@ -356,7 +354,7 @@ export default async function DashboardPage() {
             />
           ) : undefined}
           label="Devis en attente"
-          value={fmt(pendingProposals.length > 0 ? totalDevisEnAttente : 0)}
+          value={eurosEntiers(pendingProposals.length > 0 ? totalDevisEnAttente : 0)}
           point="neutre"
           trend={pendingProposals.length > 0 ? undefined : "Aucun devis en cours"}
         />
@@ -367,11 +365,11 @@ export default async function DashboardPage() {
           delta={deltaMois ?? undefined}
           visuel={<Courbe valeurs={sixDerniersMois} description="Encaissements hors taxes des derniers mois de l'année" legende={`${sixDerniersMois.length} derniers mois`} />}
           label="Encaissé ce mois"
-          value={fmt(caThisMonth)}
+          value={eurosEntiers(caThisMonth)}
           point="bon"
           trend={sixDerniersMois.length >= 2 && Math.max(...sixDerniersMois) > 0
             ? undefined
-            : facturéThisMonth > caThisMonth ? `Facturé : ${fmt(facturéThisMonth)}` : new Date().toLocaleDateString("fr-FR", { month: "long" })}
+            : facturéThisMonth > caThisMonth ? `Facturé : ${eurosEntiers(facturéThisMonth)}` : new Date().toLocaleDateString("fr-FR", { month: "long" })}
         />
         <KpiCard
           dense
@@ -387,7 +385,7 @@ export default async function DashboardPage() {
             />
           ) : undefined}
           label="Signés à facturer"
-          value={fmt(toInvoice.length > 0 ? toInvoiceAmount : 0)}
+          value={eurosEntiers(toInvoice.length > 0 ? toInvoiceAmount : 0)}
           point="neutre"
           trend={devisSignes > 0 ? undefined : "Aucun devis signé"}
         />
@@ -474,7 +472,7 @@ export default async function DashboardPage() {
                     </div>
                     <div className="contents">
                       <span className={`justify-self-start text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${s.color}`}>{s.label}</span>
-                      <span className="font-semibold text-ink text-sm tabular-nums text-right justify-self-end">{fmt(proposal.total_ttc)}</span>
+                      <span className="font-semibold text-ink text-sm tabular-nums text-right justify-self-end">{eurosEntiers(proposal.total_ttc)}</span>
                     </div>
                   </Link>
                 );
@@ -542,7 +540,7 @@ export default async function DashboardPage() {
                         <span className={`justify-self-start text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${isOverdue ? "bg-amber-500/10 text-amber-400" : s.color}`}>
                           {isOverdue ? "En retard" : s.label}
                         </span>
-                        <span className="font-semibold text-ink text-sm tabular-nums text-right justify-self-end">{fmt(invoice.total_ttc)}</span>
+                        <span className="font-semibold text-ink text-sm tabular-nums text-right justify-self-end">{eurosEntiers(invoice.total_ttc)}</span>
                       </div>
                     </Link>
                   );

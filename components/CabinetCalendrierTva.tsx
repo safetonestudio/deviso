@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { euros } from "@/lib/format";
 
 // Forme locale : composant envoye au navigateur, aucun import du code serveur
 // cabinet (check:cabinet, regle 7).
@@ -21,8 +22,6 @@ const LIBELLE: Record<Periodicite, string> = {
   simplified: "Annuelle (supprimée en 2027)",
 };
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
@@ -80,9 +79,9 @@ export function CabinetCalendrierTva({ lignes }: { lignes: Ligne[] }) {
                 {l.periodicite ? (
                   <>
                     <td className="px-4 py-2 text-gray-300">{cap(l.aDeclarer?.libelle ?? "")}</td>
-                    <td className="px-4 py-2 text-right text-ink font-semibold">{eur(l.aDeclarer?.tva ?? 0)}</td>
+                    <td className="px-4 py-2 text-right text-ink font-semibold">{euros(l.aDeclarer?.tva ?? 0)}</td>
                     <td className="px-4 py-2 text-gray-400">{cap(l.enCours?.libelle ?? "")}</td>
-                    <td className="px-4 py-2 text-right text-gray-400">{eur(l.enCours?.tva ?? 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-400">{euros(l.enCours?.tva ?? 0)}</td>
                   </>
                 ) : (
                   <td className="px-4 py-2 text-amber-400" colSpan={4}>

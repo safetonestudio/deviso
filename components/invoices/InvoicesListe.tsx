@@ -7,6 +7,7 @@ import type { Invoice } from "@/types";
 import { etatPdp } from "@/lib/superpdp-etat-facture";
 import { phraseManques } from "@/lib/superpdp-precontrole";
 import { CarteDepliable, PuceCouleur, TuileSynthese, Champ } from "@/components/ui/CarteDepliable";
+import { euros, dateCourte } from "@/lib/format";
 
 const STATUT: Record<string, { label: string; classe: string }> = {
   draft: { label: "Brouillon", classe: "bg-ds-elevated text-gray-300 border-ds-border" },
@@ -21,11 +22,8 @@ const TYPE_SUFFIXE: Record<string, string> = {
   avoir: " · avoir",
 };
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
-}
 function fmtDate(d: string | null) {
-  return d ? new Date(d).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" }) : "-";
+  return d ? dateCourte(d) : "-";
 }
 
 interface Props {
@@ -72,8 +70,8 @@ export function InvoicesListe({
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
-        <TuileSynthese libelle="Encaissé" valeur={fmt(encaisse)} />
-        <TuileSynthese libelle="En attente de paiement" valeur={fmt(enAttente)} />
+        <TuileSynthese libelle="Encaissé" valeur={euros(encaisse)} />
+        <TuileSynthese libelle="En attente de paiement" valeur={euros(enAttente)} />
         <TuileSynthese libelle="À transmettre" valeur={String(aTransmettre)} />
       </div>
 
@@ -111,15 +109,15 @@ export function InvoicesListe({
                   {TYPE_SUFFIXE[inv.invoice_type] ?? ""} · {fmtDate(inv.issue_date)}
                 </span>
               }
-              montant={fmt(inv.total_ttc)}
+              montant={euros(inv.total_ttc)}
             >
               <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-sm mb-4">
                 <Champ libelle="Numéro" valeur={inv.invoice_number} mono />
                 <Champ libelle="Client" valeur={inv.client_company || inv.client_name || "-"} />
                 <Champ libelle="Émise le" valeur={fmtDate(inv.issue_date)} />
                 <Champ libelle="Échéance" valeur={fmtDate(inv.due_date)} />
-                <Champ libelle="Montant HT" valeur={fmt(inv.total_ht)} />
-                <Champ libelle="Montant TTC" valeur={fmt(inv.total_ttc)} />
+                <Champ libelle="Montant HT" valeur={euros(inv.total_ht)} />
+                <Champ libelle="Montant TTC" valeur={euros(inv.total_ttc)} />
                 {inv.client_email && <Champ libelle="E-mail" valeur={inv.client_email} />}
               </dl>
 

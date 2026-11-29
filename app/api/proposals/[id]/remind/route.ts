@@ -5,6 +5,7 @@ import { publicBaseUrl, proposalShareUrl } from "@/lib/public-url";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
 import { piedDePageMarque } from "@/lib/emails/branding";
+import { euros } from "@/lib/format";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -49,7 +50,7 @@ export async function POST(_req: NextRequest, { params }: Params) {
 
   const clientName = proposal.client_company || proposal.client_name || "Client";
   const senderName = profile?.company_name || profile?.full_name || "Votre prestataire";
-  const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(proposal.total_ttc);
+  const amount = euros(proposal.total_ttc);
   const reminderNum = (proposal.reminder_count || 0) + 1;
   // Même adresse que le premier envoi : deux liens différents pour un même
   // devis sèment le doute juste avant la signature.

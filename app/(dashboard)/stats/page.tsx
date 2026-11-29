@@ -8,6 +8,7 @@ import { prix as grille } from "@/lib/grille-tarifaire";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { GuidedTourBanner } from "@/components/GuidedTourBanner";
 import { TrendingUp, Target, Percent, FileText, BarChart3, Lock, Clock, Zap } from "lucide-react";
+import { eurosEntiers } from "@/lib/format";
 
 interface MonthlyCa { month: string; ca: number; }
 interface TopClient { name: string; ca: number; }
@@ -30,9 +31,6 @@ interface Stats {
   reminders_impact?: RemindersImpact | null;
 }
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
-}
 
 function monthLabel(ym: string) {
   const [y, m] = ym.split("-");
@@ -82,10 +80,10 @@ export default function StatsPage() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <KpiCard label="CA encaissé HT (année)" value={fmt(stats.ca_ytd)} icon={TrendingUp} />
-        <KpiCard label="CA prévisionnel" value={fmt(stats.ca_previsionnel)} icon={Target} />
+        <KpiCard label="CA encaissé HT (année)" value={eurosEntiers(stats.ca_ytd)} icon={TrendingUp} />
+        <KpiCard label="CA prévisionnel" value={eurosEntiers(stats.ca_previsionnel)} icon={Target} />
         <KpiCard label="Taux de conversion" value={`${stats.conversion_rate}%`} icon={Percent} />
-        <KpiCard label="Valeur moy. devis" value={fmt(stats.avg_proposal)} icon={FileText} />
+        <KpiCard label="Valeur moy. devis" value={eurosEntiers(stats.avg_proposal)} icon={FileText} />
       </div>
 
       {/* CA mensuel, SVG area chart */}
@@ -186,7 +184,7 @@ export default function StatsPage() {
                       {monthLabel(d.month)}
                     </text>
                     <text x={tx + tw / 2} y={ty + 30} textAnchor="middle" fill="white" fontSize={12} fontWeight="600">
-                      {fmt(d.ca)}
+                      {eurosEntiers(d.ca)}
                     </text>
                   </g>
                 );
@@ -213,7 +211,7 @@ export default function StatsPage() {
                       <span className="font-medium text-gray-300 truncate max-w-[160px]">
                         <span className="text-gray-500 mr-1.5">#{i + 1}</span>{c.name}
                       </span>
-                      <span className="font-semibold text-ink shrink-0">{fmt(c.ca)}</span>
+                      <span className="font-semibold text-ink shrink-0">{eurosEntiers(c.ca)}</span>
                     </div>
                     <div className="w-full bg-ds-elevated rounded-full h-2">
                       <div className="h-2 rounded-full transition-all"

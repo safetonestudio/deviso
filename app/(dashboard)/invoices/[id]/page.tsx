@@ -39,6 +39,7 @@ import { MODES_REGLEMENT, type ModeReglement } from "@/lib/recettes";
 import { estAPointer, joursDeRetard, ESPACEMENT_JOURS } from "@/lib/pointage-regles";
 import { encaissementADeclarer } from "@/lib/encaissement-men";
 import { couleurEtatChorus, libelleEtatFlux } from "@/lib/chorus-etats";
+import { euros, dateLongue } from "@/lib/format";
 
 const STATUTS: Record<string, { libelle: string; ton: Ton }> = {
   draft: { libelle: "Brouillon", ton: "neutre" },
@@ -59,12 +60,6 @@ const CHORUS_STATUS_MAP: Record<string, { label: string; color: string }> = {
   ANNULEE:             { label: "Annulée",                color: "red" },
 };
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
-}
-function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "long", year: "numeric" });
-}
 const jourCourt = (d: string) =>
   new Date(d).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit" });
 
@@ -772,9 +767,9 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
       </Info>
       {soldeDetail && (
         <Info libelle="Acompte déjà versé">
-          <span className="flex justify-between gap-3"><span className="text-gray-500">Prestation totale</span><span className="tabular-nums">{fmt(soldeDetail.total)}</span></span>
-          <span className="flex justify-between gap-3"><span className="text-gray-500">Acompte{inv.linked_invoice_number ? ` ${inv.linked_invoice_number}` : ""}</span><span className="tabular-nums">-{fmt(soldeDetail.acompte)}</span></span>
-          <span className="flex justify-between gap-3 font-medium"><span>Solde à payer</span><span className="tabular-nums">{fmt(inv.total_ttc)}</span></span>
+          <span className="flex justify-between gap-3"><span className="text-gray-500">Prestation totale</span><span className="tabular-nums">{euros(soldeDetail.total)}</span></span>
+          <span className="flex justify-between gap-3"><span className="text-gray-500">Acompte{inv.linked_invoice_number ? ` ${inv.linked_invoice_number}` : ""}</span><span className="tabular-nums">-{euros(soldeDetail.acompte)}</span></span>
+          <span className="flex justify-between gap-3 font-medium"><span>Solde à payer</span><span className="tabular-nums">{euros(inv.total_ttc)}</span></span>
         </Info>
       )}
       <Info libelle="Plateforme agréée">
@@ -844,10 +839,10 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
     </>
   );
   const dates = [
-    `Émis${estAvoir ? "" : "e"} le ${fmtDate(inv.issue_date)}`,
+    `Émis${estAvoir ? "" : "e"} le ${dateLongue(inv.issue_date)}`,
     // Un avoir n'a pas d'échéance : il n'appelle aucun paiement.
-    !estAvoir && inv.due_date ? `Échéance le ${fmtDate(inv.due_date)}` : null,
-    inv.status === "paid" && inv.paid_at ? `Payée le ${fmtDate(inv.paid_at)}` : null,
+    !estAvoir && inv.due_date ? `Échéance le ${dateLongue(inv.due_date)}` : null,
+    inv.status === "paid" && inv.paid_at ? `Payée le ${dateLongue(inv.paid_at)}` : null,
   ].filter(Boolean).join(" · ");
   const sousLigne =
     estAvoir && inv.linked_invoice_number ? (

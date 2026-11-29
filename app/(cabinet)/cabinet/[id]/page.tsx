@@ -21,12 +21,11 @@ import { libelleStatut } from "@/lib/superpdp-statuts";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { OngletsDossier } from "@/components/cabinet/OngletsDossier";
 import { DemanderAuClient } from "@/components/cabinet/DemanderAuClient";
+import { euros } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Dossier client" };
 export const dynamic = "force-dynamic";
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
 const pct = (t: number) => `${String(t).replace(".", ",")} %`;
 const dateFr = (d: string) => new Date(d).toLocaleDateString("fr-FR");
 
@@ -133,23 +132,23 @@ export default async function FicheClient({
   const exportUrl = (format: "fec" | "quadra" | "csv") => `/api/cabinet/export?format=${format}&year=${annee}&clients=${id}`;
   const badge = "text-xs px-2 py-0.5 rounded-full border";
   const tuiles: { label: string; valeur: string; point?: "alerte" | "info" | "bon" | "neutre"; trend?: string }[] = [
-    { label: `CA HT ${annee}`, valeur: eur(caHt) },
-    { label: `TVA collectée ${annee}`, valeur: eur(tvaTotale) },
+    { label: `CA HT ${annee}`, valeur: euros(caHt) },
+    { label: `TVA collectée ${annee}`, valeur: euros(tvaTotale) },
     {
       label: `Factures émises ${annee}`,
       valeur: String(emises.filter((f) => !estAvoir(f)).length) + (nbAvoirs ? ` + ${nbAvoirs} avoir${nbAvoirs > 1 ? "s" : ""}` : ""),
     },
     {
       label: "Impayés échus",
-      valeur: synthese.impayes.nb ? `${synthese.impayes.nb} · ${eur(synthese.impayes.montant)}` : "Aucun",
+      valeur: synthese.impayes.nb ? `${synthese.impayes.nb} · ${euros(synthese.impayes.montant)}` : "Aucun",
       point: synthese.impayes.nb ? "alerte" : "bon",
       trend: synthese.impayes.nb ? "à relancer" : "rien d'échu",
     },
   ];
 
   const comparaisons = [
-    { label: "CA HT", actuel: nActuel.caHt, precedent: nPrecedent.caHt, fmt: eur },
-    { label: "TVA collectée", actuel: nActuel.tva, precedent: nPrecedent.tva, fmt: eur },
+    { label: "CA HT", actuel: nActuel.caHt, precedent: nPrecedent.caHt, fmt: euros },
+    { label: "TVA collectée", actuel: nActuel.tva, precedent: nPrecedent.tva, fmt: euros },
     { label: "Factures émises", actuel: nActuel.nb, precedent: nPrecedent.nb, fmt: (n: number) => String(n) },
   ];
   const evolution = (actuel: number, precedent: number): { texte: string; ton: string } | null => {
@@ -289,13 +288,13 @@ export default async function FicheClient({
                       {lignesTva.map((l) => (
                         <tr key={l.mois} className="border-b border-ds-border last:border-0 hover:bg-ds-elevated/40 transition-colors">
                           <td className="px-4 py-2 text-gray-300 capitalize">{l.mois}</td>
-                          <td className="px-4 py-2 text-right text-gray-300">{eur(l.base)}</td>
+                          <td className="px-4 py-2 text-right text-gray-300">{euros(l.base)}</td>
                           {taux.map((t) => (
                             <td key={t} className="px-4 py-2 text-right text-gray-300">
-                              {eur(l.parTaux.find((x) => x.taux === t)?.tva ?? 0)}
+                              {euros(l.parTaux.find((x) => x.taux === t)?.tva ?? 0)}
                             </td>
                           ))}
-                          <td className="px-4 py-2 text-right text-ink font-medium">{eur(l.tva)}</td>
+                          <td className="px-4 py-2 text-right text-ink font-medium">{euros(l.tva)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -370,8 +369,8 @@ export default async function FicheClient({
                               </td>
                               <td className="px-4 py-2 text-gray-400 whitespace-nowrap">{dateFr(f.issue_date)}</td>
                               <td className="px-4 py-2 text-gray-300">{f.client_company || f.client_name || ""}</td>
-                              <td className="px-4 py-2 text-right text-gray-300 whitespace-nowrap">{eur(s * Number(f.total_ht ?? 0))}</td>
-                              <td className="px-4 py-2 text-right text-gray-300 whitespace-nowrap">{eur(s * Number(f.total_ttc ?? 0))}</td>
+                              <td className="px-4 py-2 text-right text-gray-300 whitespace-nowrap">{euros(s * Number(f.total_ht ?? 0))}</td>
+                              <td className="px-4 py-2 text-right text-gray-300 whitespace-nowrap">{euros(s * Number(f.total_ttc ?? 0))}</td>
                               <td className="px-4 py-2 text-gray-400">{STATUT[f.status] ?? f.status}</td>
                               <td className={`px-4 py-2 ${pf.ton}`} title={f.superpdp_error ?? undefined}>{pf.texte}</td>
                             </tr>

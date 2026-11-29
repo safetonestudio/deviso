@@ -4,6 +4,7 @@ import { envoyerCourriel } from "@/lib/resend";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
 import { piedDePageMarque } from "@/lib/emails/branding";
+import { euros } from "@/lib/format";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const clientName = invoice.client_company || invoice.client_name || "Client";
   const senderName = invoice.seller_company || invoice.seller_name || "Votre prestataire";
-  const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(invoice.total_ttc);
+  const amount = euros(invoice.total_ttc);
   const daysOverdue = invoice.due_date
     ? Math.max(0, Math.floor((Date.now() - new Date(invoice.due_date).getTime()) / (1000 * 60 * 60 * 24)))
     : 0;

@@ -13,6 +13,7 @@ import { etatPdp } from "@/lib/superpdp-etat-facture";
 import { InvoicesListe } from "@/components/invoices/InvoicesListe";
 import { ChoixNature } from "@/components/ChoixNature";
 import type { NatureLigne } from "@/lib/nature-operation";
+import { euros, dateCourte } from "@/lib/format";
 
 const INTERVAL_LABEL: Record<string, string> = {
   monthly: "Mensuelle",
@@ -20,12 +21,6 @@ const INTERVAL_LABEL: Record<string, string> = {
   yearly: "Annuelle",
 };
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
-}
-function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
-}
 
 type RecurringInvoice = {
   id: string;
@@ -629,9 +624,9 @@ export default function InvoicesPage() {
                           </div>
                           {rec.client_email && <div className="text-xs text-gray-500 mt-0.5">{rec.client_email}</div>}
                           <div className="mt-1 text-sm text-gray-400">
-                            <span className="font-semibold text-ink">{fmt(total_ttc)}</span>
-                            {" · "}Prochain envoi : <span className="text-indigo-400">{fmtDate(rec.next_billing_date)}</span>
-                            {rec.last_billed_at && <span className="text-gray-600"> · Dernier : {fmtDate(rec.last_billed_at)}</span>}
+                            <span className="font-semibold text-ink">{euros(total_ttc)}</span>
+                            {" · "}Prochain envoi : <span className="text-indigo-400">{dateCourte(rec.next_billing_date)}</span>
+                            {rec.last_billed_at && <span className="text-gray-600"> · Dernier : {dateCourte(rec.last_billed_at)}</span>}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">

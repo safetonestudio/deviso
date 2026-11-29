@@ -7,6 +7,7 @@ import { GuidedTourBanner } from "@/components/GuidedTourBanner";
 import { usePlan, useIsMember } from "@/components/PlanContext";
 import { ChoixNature, PastilleNature } from "@/components/ChoixNature";
 import type { NatureLigne } from "@/lib/nature-operation";
+import { euros } from "@/lib/format";
 
 interface CatalogItem {
   id: string;
@@ -18,9 +19,6 @@ interface CatalogItem {
   nature: NatureLigne | null;
 }
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
-}
 
 // Pas de nature par défaut : elle décide de la déclaration (biens ou
 // prestations), on la fait choisir. Voir lib/nature-operation.ts.
@@ -269,7 +267,7 @@ export default function CataloguePage() {
                 key={item.id}
                 item={item}
                 badge={<span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-ds-elevated border border-ds-border text-gray-500">À l&apos;acte</span>}
-                priceLabel={`${fmt(item.unit_price)} / ${item.unit}`}
+                priceLabel={`${euros(item.unit_price)} / ${item.unit}`}
                 onEdit={isMember ? null : () => openEdit(item)}
                 onDelete={isMember ? null : () => handleDelete(item.id)}
               />
@@ -303,7 +301,7 @@ export default function CataloguePage() {
                 key={item.id}
                 item={item}
                 badge={<span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-violet-500/10 border border-violet-500/20 text-violet-400 flex items-center gap-1"><Clock size={9} />Horaire</span>}
-                priceLabel={`${fmt(item.unit_price)} / h`}
+                priceLabel={`${euros(item.unit_price)} / h`}
                 onEdit={isMember ? null : () => openEdit(item)}
                 onDelete={isMember ? null : () => handleDelete(item.id)}
               />

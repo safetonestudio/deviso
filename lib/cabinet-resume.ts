@@ -4,6 +4,7 @@ import { syntheseDossiers, lireFacturesDossiers } from "@/lib/cabinet-dossiers";
 import { calendrierTva } from "@/lib/cabinet-tva-calendrier";
 import { appUrl } from "@/lib/public-url";
 import { echapperHtml } from "@/lib/emails/html";
+import { euros } from "@/lib/format";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -22,7 +23,6 @@ type Admin = ReturnType<typeof createAdminClient>;
  */
 export type Resume = { sujet: string; html: string; texte: string; nbATraiter: number; nbTva: number };
 
-const eur = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
 const pl = (n: number, mot: string, motPluriel = `${mot}s`) => `${n} ${n > 1 ? motPluriel : mot}`;
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -74,7 +74,7 @@ export async function construireResume(
         <a href="${base}/cabinet/${l.id}#tva" style="color:#16211c;text-decoration:none;font-weight:600;">${echapperHtml(l.nom)}</a>
         <div style="font-size:13px;color:#5b665f;">${echapperHtml(cap(l.aDeclarer?.libelle ?? ""))}</div>
       </td>
-      <td style="padding:10px 0;border-bottom:1px solid #e1e4db;font-size:15px;font-weight:600;color:#16211c;text-align:right;white-space:nowrap;">${eur(l.aDeclarer?.tva ?? 0)}</td>
+      <td style="padding:10px 0;border-bottom:1px solid #e1e4db;font-size:15px;font-weight:600;color:#16211c;text-align:right;white-space:nowrap;">${euros(l.aDeclarer?.tva ?? 0)}</td>
     </tr>`;
 
   const html = `<!DOCTYPE html>
@@ -93,7 +93,7 @@ export async function construireResume(
         <tr><td style="background:#fff;border-radius:16px;border:1px solid #e1e4db;padding:32px;">
           <p style="margin:0 0 6px;font-size:22px;font-weight:700;color:#16211c;">Votre portefeuille cette semaine</p>
           <p style="margin:0 0 24px;font-size:15px;color:#5b665f;line-height:1.6;">
-            ${rouges ? `${pl(rouges, "dossier demande", "dossiers demandent")} une action. ` : ""}${aTraiter.length - rouges ? `${pl(aTraiter.length - rouges, "dossier")} à surveiller. ` : ""}${tva.length ? `TVA à déclarer sur la période close : ${eur(tva.reduce((s, l) => s + (l.aDeclarer?.tva ?? 0), 0))}.` : ""}
+            ${rouges ? `${pl(rouges, "dossier demande", "dossiers demandent")} une action. ` : ""}${aTraiter.length - rouges ? `${pl(aTraiter.length - rouges, "dossier")} à surveiller. ` : ""}${tva.length ? `TVA à déclarer sur la période close : ${euros(tva.reduce((s, l) => s + (l.aDeclarer?.tva ?? 0), 0))}.` : ""}
           </p>
           ${aTraiter.length ? `<p style="margin:0;font-size:13px;font-weight:700;color:#16211c;">Dossiers à traiter</p><table width="100%" cellpadding="0" cellspacing="0">${aTraiter.slice(0, 10).map(ligneDossier).join("")}</table>` : ""}
           ${tva.length ? `<p style="margin:24px 0 0;font-size:13px;font-weight:700;color:#16211c;">TVA à déclarer</p><table width="100%" cellpadding="0" cellspacing="0">${tva.slice(0, 10).map(ligneTva).join("")}</table>` : ""}
@@ -115,7 +115,7 @@ export async function construireResume(
     "Votre portefeuille Deviso",
     "",
     ...aTraiter.slice(0, 10).map((d) => `- ${d.nom} (${d.niveau === "rouge" ? "action requise" : "à surveiller"}) : ${d.anomalies[0]?.libelle ?? ""}`),
-    ...(tva.length ? ["", "TVA à déclarer :", ...tva.slice(0, 10).map((l) => `- ${l.nom}, ${cap(l.aDeclarer?.libelle ?? "")} : ${eur(l.aDeclarer?.tva ?? 0)}`)] : []),
+    ...(tva.length ? ["", "TVA à déclarer :", ...tva.slice(0, 10).map((l) => `- ${l.nom}, ${cap(l.aDeclarer?.libelle ?? "")} : ${euros(l.aDeclarer?.tva ?? 0)}`)] : []),
     "",
     `Ouvrir mon espace cabinet : ${base}/cabinet`,
     "",

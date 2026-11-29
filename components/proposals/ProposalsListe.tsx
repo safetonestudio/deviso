@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BarreRecherche } from "@/components/ui/BarreRecherche";
 import type { Proposal } from "@/types";
 import { CarteDepliable, Puce, TuileSynthese, Champ, type Ton } from "@/components/ui/CarteDepliable";
+import { euros } from "@/lib/format";
 
 const STATUT: Record<string, { texte: string; ton: Ton }> = {
   draft: { texte: "Brouillon", ton: "neutre" },
@@ -13,9 +14,6 @@ const STATUT: Record<string, { texte: string; ton: Ton }> = {
   declined: { texte: "Refusé", ton: "attention" },
 };
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
-}
 function jour(v: string | null) {
   if (!v) return "-";
   return new Date(v).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
@@ -47,8 +45,8 @@ export function ProposalsListe({ proposals }: { proposals: Proposal[] }) {
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 mt-6">
-        <TuileSynthese libelle="En attente de signature" valeur={fmt(montantEnAttente)} />
-        <TuileSynthese libelle="Signés" valeur={fmt(montantSigne)} />
+        <TuileSynthese libelle="En attente de signature" valeur={euros(montantEnAttente)} />
+        <TuileSynthese libelle="Signés" valeur={euros(montantSigne)} />
         <TuileSynthese libelle="Taux de signature" valeur={taux} />
       </div>
 
@@ -70,7 +68,7 @@ export function ProposalsListe({ proposals }: { proposals: Proposal[] }) {
                   {expire ? `Expire le ${jour(expire)}` : `Créé le ${jour(p.created_at)}`}
                 </span>
               }
-              montant={fmt(p.total_ttc)}
+              montant={euros(p.total_ttc)}
             >
               <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-sm mb-4">
                 <Champ libelle="Objet" valeur={p.title || "-"} />

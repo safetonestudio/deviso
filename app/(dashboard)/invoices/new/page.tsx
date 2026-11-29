@@ -18,6 +18,7 @@ import {
   deduireCategorie, repartirParNature, LIBELLE_CATEGORIE,
   type CategorieOperation, type NatureLigne,
 } from "@/lib/nature-operation";
+import { euros } from "@/lib/format";
 
 interface CatalogItem {
   id: string;
@@ -77,9 +78,6 @@ function lignesParNature(lignesDevis: ProposalItem[], montant: number, libelle: 
   });
 }
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
-}
 
 type ProposalSummary = {
   id: string;
@@ -553,7 +551,7 @@ export default function NewInvoicePage() {
               <option value="">, Choisir un devis, </option>
               {proposalsList.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.proposal_number ? `${p.proposal_number} · ` : ""}{p.title}{p.client_name ? ` (${p.client_name})` : ""}, {fmt(p.total_ttc)}
+                  {p.proposal_number ? `${p.proposal_number} · ` : ""}{p.title}{p.client_name ? ` (${p.client_name})` : ""}, {euros(p.total_ttc)}
                 </option>
               ))}
             </select>
@@ -624,7 +622,7 @@ export default function NewInvoicePage() {
             </p>
             {soldeFromDeposit > 0 && (
               <p className="text-indigo-400/70 text-xs mt-0.5">
-                Acompte déjà réglé : {fmt(soldeFromDeposit)} HT · Solde restant à facturer.
+                Acompte déjà réglé : {euros(soldeFromDeposit)} HT · Solde restant à facturer.
               </p>
             )}
             {!linkedInvoiceNumber && linkedProposalId && (
@@ -863,7 +861,7 @@ export default function NewInvoicePage() {
                       <option value="0">0%</option>
                     </select>
                   </div>
-                  <div className="col-span-2 py-2 text-sm font-semibold text-gray-300 text-right">{fmt(item.total)}</div>
+                  <div className="col-span-2 py-2 text-sm font-semibold text-gray-300 text-right">{euros(item.total)}</div>
                   <div className="col-span-1 flex justify-end">
                     {/* Cible tactile de 44 px, et pas 12.
                         Mesuré sur un iPhone (375 px de large) : ce bouton
@@ -929,7 +927,7 @@ export default function NewInvoicePage() {
                                 <div className="text-sm font-medium text-gray-200">{item.name}</div>
                                 <div className="flex justify-between items-center mt-0.5">
                                   <span className="text-xs text-gray-500">{item.unit || "forfait"}</span>
-                                  <span className="text-xs font-semibold text-gray-300">{fmt(item.unit_price)}</span>
+                                  <span className="text-xs font-semibold text-gray-300">{euros(item.unit_price)}</span>
                                 </div>
                               </button>
                             ))}
@@ -949,7 +947,7 @@ export default function NewInvoicePage() {
                                 </div>
                                 <div className="flex justify-between items-center mt-0.5">
                                   <span className="text-xs text-violet-400/70">Choisir la durée →</span>
-                                  <span className="text-xs font-semibold text-gray-300">{fmt(item.unit_price)}/h</span>
+                                  <span className="text-xs font-semibold text-gray-300">{euros(item.unit_price)}/h</span>
                                 </div>
                               </button>
                             ))}
@@ -984,18 +982,18 @@ export default function NewInvoicePage() {
 
               <div className="flex justify-end">
                 <div className="text-right space-y-1 text-sm">
-                  <div className="text-gray-400">Total HT : <span className="font-medium text-gray-200">{fmt(totalHt)}</span></div>
+                  <div className="text-gray-400">Total HT : <span className="font-medium text-gray-200">{euros(totalHt)}</span></div>
                   {vent.multiTaux ? (
                     vent.groupes.map((g, gi) => (
-                      <div className="text-gray-400" key={gi}>TVA {g.taux}% : <span className="font-medium text-gray-200">{fmt(g.montant_tva)}</span></div>
+                      <div className="text-gray-400" key={gi}>TVA {g.taux}% : <span className="font-medium text-gray-200">{euros(g.montant_tva)}</span></div>
                     ))
                   ) : tvaRate > 0 ? (
-                    <div className="text-gray-400">TVA {tvaRate}% : <span className="font-medium text-gray-200">{fmt(totalTtc - totalHt)}</span></div>
+                    <div className="text-gray-400">TVA {tvaRate}% : <span className="font-medium text-gray-200">{euros(totalTtc - totalHt)}</span></div>
                   ) : (
                     <div className="text-gray-500 text-xs italic">TVA non applicable (art. 293 B CGI)</div>
                   )}
                   <div className="font-semibold text-base text-ink">
-                    Total {tvaRate > 0 ? "TTC" : "net"} : <span className="text-indigo-400">{fmt(totalTtc)}</span>
+                    Total {tvaRate > 0 ? "TTC" : "net"} : <span className="text-indigo-400">{euros(totalTtc)}</span>
                   </div>
                 </div>
               </div>
@@ -1094,7 +1092,7 @@ export default function NewInvoicePage() {
               <h3 className="font-semibold text-ink text-sm">Durée de la prestation</h3>
             </div>
             <p className="text-xs text-gray-500 mb-5">
-              <span className="text-gray-300 font-medium">{pendingHourlyItem.name}</span> · {fmt(pendingHourlyItem.unit_price)}/h
+              <span className="text-gray-300 font-medium">{pendingHourlyItem.name}</span> · {euros(pendingHourlyItem.unit_price)}/h
             </p>
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div>
@@ -1117,10 +1115,10 @@ export default function NewInvoicePage() {
                 <div className="flex justify-between items-center">
                   <span className="text-violet-300 text-xs">
                     {durationHours > 0 && `${durationHours}h`}{durationMinutes > 0 && `${durationMinutes}min`}
-                    {" "}× {fmt(pendingHourlyItem.unit_price)}/h
+                    {" "}× {euros(pendingHourlyItem.unit_price)}/h
                   </span>
                   <span className="font-semibold text-ink">
-                    {fmt((durationHours + durationMinutes / 60) * pendingHourlyItem.unit_price)}
+                    {euros((durationHours + durationMinutes / 60) * pendingHourlyItem.unit_price)}
                   </span>
                 </div>
               </div>

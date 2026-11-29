@@ -1,6 +1,7 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { publicBaseUrl, proposalShareUrl } from "@/lib/public-url";
 import { piedDePageMarque } from "@/lib/emails/branding";
+import { euros } from "@/lib/format";
 
 /**
  * Relances automatiques aux clients (devis et factures) : CE QUI PARTIRAIT.
@@ -106,7 +107,7 @@ export async function relancesDues(
 
     const clientName = invoice.client_company || invoice.client_name || "Client";
     const senderName = profile.company_name || profile.full_name || "Votre prestataire";
-    const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(invoice.total_ttc);
+    const amount = euros(invoice.total_ttc);
     const daysOverdue = Math.floor((t - new Date(invoice.due_date).getTime()) / DAY_MS);
     const reminderNum = (invoice.reminder_count || 0) + 1;
     const urgency = reminderNum >= 3 ? "Dernier rappel" : reminderNum === 2 ? "2e rappel" : "Rappel de paiement";
@@ -159,7 +160,7 @@ export async function relancesDues(
 
     const clientName = proposal.client_company || proposal.client_name || "Client";
     const senderName = profile.company_name || profile.full_name || "Votre prestataire";
-    const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(proposal.total_ttc);
+    const amount = euros(proposal.total_ttc);
     const reminderNum = (proposal.reminder_count || 0) + 1;
     const signUrl = proposalShareUrl(publicBaseUrl(profile), proposal.share_token);
     const urgency = reminderNum >= 3 ? "Dernier rappel" : reminderNum === 2 ? "2e rappel" : "Votre devis vous attend";

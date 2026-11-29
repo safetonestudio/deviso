@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Phone, Pencil, Check, X } from "lucide-react";
 import { CarteDepliable, Puce, Champ } from "@/components/ui/CarteDepliable";
+import { euros, dateMoisCourt } from "@/lib/format";
 
 export interface CRMProposal {
   id: string;
@@ -61,12 +62,6 @@ const INVOICE_STATUS: Record<string, { label: string; color: string }> = {
   cancelled: { label: "Annulée", color: "bg-red-500/10 text-red-400" },
 };
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
-}
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "short", year: "numeric" });
-}
 
 export function ClientCarte({
   client: c,
@@ -94,7 +89,7 @@ export function ClientCarte({
 
   const pastille =
     c.ca_pending > 0 ? (
-      <Puce ton="attention" texte={`En attente ${fmt(c.ca_pending)}`} />
+      <Puce ton="attention" texte={`En attente ${euros(c.ca_pending)}`} />
     ) : c.nb_invoices > 0 ? (
       <Puce ton="bien" texte="À jour" />
     ) : (
@@ -108,16 +103,16 @@ export function ClientCarte({
       sousTitre={
         <span className="text-gray-400">
           {c.company ? `${c.company} · ` : ""}
-          Dernière activité {fmtDate(c.last_activity)}
+          Dernière activité {dateMoisCourt(c.last_activity)}
         </span>
       }
-      montant={fmt(c.ca_total)}
+      montant={euros(c.ca_total)}
     >
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-sm mb-4">
         <Champ libelle="Devis" valeur={c.nb_proposals} />
         <Champ libelle="Signés" valeur={c.nb_signed} />
         <Champ libelle="Factures" valeur={c.nb_invoices} />
-        <Champ libelle="En attente" valeur={fmt(c.ca_pending)} />
+        <Champ libelle="En attente" valeur={euros(c.ca_pending)} />
       </dl>
 
       <div className="flex items-center gap-2 mb-4 text-sm">
@@ -174,11 +169,11 @@ export function ClientCarte({
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-ink truncate">{p.title}</div>
-                    <div className="text-xs text-gray-500">{p.proposal_number} · {fmtDate(p.created_at)}</div>
+                    <div className="text-xs text-gray-500">{p.proposal_number} · {dateMoisCourt(p.created_at)}</div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${st.color}`}>{st.label}</span>
-                    <span className="text-sm font-semibold text-gray-300">{fmt(p.total_ttc)}</span>
+                    <span className="text-sm font-semibold text-gray-300">{euros(p.total_ttc)}</span>
                   </div>
                 </Link>
               );
@@ -201,11 +196,11 @@ export function ClientCarte({
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-ink truncate">{inv.invoice_number}</div>
-                    <div className="text-xs text-gray-500">{fmtDate(inv.created_at)}</div>
+                    <div className="text-xs text-gray-500">{dateMoisCourt(inv.created_at)}</div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${st.color}`}>{st.label}</span>
-                    <span className="text-sm font-semibold text-gray-300">{fmt(inv.total_ttc)}</span>
+                    <span className="text-sm font-semibold text-gray-300">{euros(inv.total_ttc)}</span>
                   </div>
                 </Link>
               );

@@ -6,12 +6,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { dossiersDuCabinet } from "@/lib/cabinet-acces";
 import { syntheseDossiers, lireFacturesDossiers } from "@/lib/cabinet-dossiers";
 import { calendrierTva } from "@/lib/cabinet-tva-calendrier";
+import { euros } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Accueil cabinet" };
 export const dynamic = "force-dynamic";
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
 
 /**
  * Accueil de l'espace cabinet (20/11/2026) : un tableau de bord, comme
@@ -85,13 +84,13 @@ export default async function CabinetAccueil() {
               </div>
               <p className="mt-3 text-[13px] text-gray-400">
                 {oranges ? `${oranges} ${oranges > 1 ? "autres dossiers" : "autre dossier"} à surveiller. ` : ""}
-                CA HT cumulé en {moisLibelle} : <span className="text-gray-200 font-medium tabular-nums">{eur(caMois)}</span>
+                CA HT cumulé en {moisLibelle} : <span className="text-gray-200 font-medium tabular-nums">{euros(caMois)}</span>
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Link href="/cabinet/tva" className="group rounded-xl border border-ds-border bg-ds-bg/60 p-4 hover:border-gray-600 transition-colors">
                 <div className="text-[13px] text-gray-300">TVA à déclarer</div>
-                <div className="mt-1 text-xl font-semibold text-ink tabular-nums">{eur(tvaTotale)}</div>
+                <div className="mt-1 text-xl font-semibold text-ink tabular-nums">{euros(tvaTotale)}</div>
                 <div className="mt-1 text-[13px] text-gray-400 group-hover:text-gray-200 transition-colors">
                   {tvaADeclarer.length ? `${pl(tvaADeclarer.length, "dossier")}, période close →` : "Rien à déclarer →"}
                 </div>
@@ -163,7 +162,7 @@ export default async function CabinetAccueil() {
                           <span className="block font-medium text-ink truncate">{l.nom}</span>
                           <span className="block text-sm text-gray-400">{cap(l.aDeclarer?.libelle ?? "")}</span>
                         </span>
-                        <span className="shrink-0 font-semibold text-ink tabular-nums">{eur(l.aDeclarer?.tva ?? 0)}</span>
+                        <span className="shrink-0 font-semibold text-ink tabular-nums">{euros(l.aDeclarer?.tva ?? 0)}</span>
                       </Link>
                     </li>
                   ))}

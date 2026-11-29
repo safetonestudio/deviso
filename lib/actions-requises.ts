@@ -1,4 +1,5 @@
 import type { ActionItem } from "@/components/DashboardActionFeed";
+import { eurosEntiers } from "@/lib/format";
 
 /**
  * Ce qui reclame une action sur les devis et les factures : factures en
@@ -26,8 +27,6 @@ type FactureLue = {
   invoice_type?: string | null;
 };
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 const jours = (iso: string, maintenant: Date) =>
   Math.floor((maintenant.getTime() - new Date(iso).getTime()) / 86_400_000);
 
@@ -43,7 +42,7 @@ export function actionsRequises(devis: DevisLu[], factures: FactureLue[], mainte
       type: "overdue_invoice" as const,
       id: i.id,
       label: `${i.invoice_number} · ${i.client_name || "-"}`,
-      sublabel: `En retard de ${jours(i.due_date!, maintenant)}j · ${fmt(i.total_ttc)}`,
+      sublabel: `En retard de ${jours(i.due_date!, maintenant)}j · ${eurosEntiers(i.total_ttc)}`,
       urgency: "high" as const,
       href: `/invoices/${i.id}`,
       actionLabel: "Relancer",
@@ -53,7 +52,7 @@ export function actionsRequises(devis: DevisLu[], factures: FactureLue[], mainte
       type: "remind_proposal" as const,
       id: p.id,
       label: `${p.title || p.client_name || "Devis sans titre"}`,
-      sublabel: `Sans réponse depuis ${jours(p.created_at, maintenant)}j · ${fmt(p.total_ttc)}`,
+      sublabel: `Sans réponse depuis ${jours(p.created_at, maintenant)}j · ${eurosEntiers(p.total_ttc)}`,
       urgency: "medium" as const,
       href: `/proposals/${p.id}`,
       actionLabel: "Relancer",
@@ -63,7 +62,7 @@ export function actionsRequises(devis: DevisLu[], factures: FactureLue[], mainte
       type: "to_invoice" as const,
       id: `inv-${p.id}`,
       label: `${p.title || p.client_name || "Devis signé"}`,
-      sublabel: `Signé, en attente de facturation · ${fmt(p.total_ttc)}`,
+      sublabel: `Signé, en attente de facturation · ${eurosEntiers(p.total_ttc)}`,
       urgency: "low" as const,
       href: `/proposals/${p.id}`,
       actionLabel: "Facturer",

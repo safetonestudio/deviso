@@ -7,6 +7,7 @@ import type { Invoice } from "@/types";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
 import { piedDePageMarque } from "@/lib/emails/branding";
+import { euros } from "@/lib/format";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const lie = await documentLie(supabase, invoice, workspaceId);
   const pdfBuffer = await generateFacturXPdf(invoice, { accent: accentColor, modele: profileData?.proposal_template }, paymentInfo, lie.numero, lie.date);
   const filename = facturxFilename(invoice);
-  const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(invoice.total_ttc);
+  const amount = euros(invoice.total_ttc);
   const clientName = invoice.client_company || invoice.client_name || "Client";
   const senderName = invoice.seller_company || invoice.seller_name || "Votre prestataire";
   const invoiceDisplayName = profileData?.company_name || invoice.seller_company || profileData?.full_name || "Votre prestataire";

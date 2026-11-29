@@ -17,6 +17,7 @@
  */
 
 import { ESPACEMENT_JOURS, MAX_DEMANDES, JOUR_MS, jourParis, estAPointer, joursDeRetard, type FactureAPointer } from "./pointage-regles";
+import { euros } from "@/lib/format";
 
 // Règles pures dans lib/pointage-regles.ts (lisibles côté navigateur), réexportées ici.
 export { ESPACEMENT_JOURS, MAX_DEMANDES, jourParis, estAPointer, joursDeRetard };
@@ -53,8 +54,7 @@ export function sansReponse(f: Pick<FactureAPointer, "status" | "invoice_type" |
 const echapper = (v: string) =>
   v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-const montant = (n: number | null) =>
-  new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n ?? 0);
+const montant = (n: number | null) => euros(n ?? 0);
 
 const dateFr = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
 
