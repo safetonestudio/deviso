@@ -79,7 +79,7 @@ export async function POST(
   // Aucun dépôt chez un tiers depuis un compte de démonstration. Voir
   // lib/garde-demo.ts : PISTE est en production, et le jeu de données de
   // démonstration contient une facture adressée au SIREN d'une commune réelle.
-  if (await estCompteDemo(user.id)) {
+  if ((await estCompteDemo(workspaceId)) || (await estCompteDemo(user.id))) {
     return NextResponse.json({ error: "DEMO", message: MESSAGE_DEMO_TIERS }, { status: 403 });
   }
 

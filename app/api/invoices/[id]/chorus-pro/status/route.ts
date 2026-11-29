@@ -22,11 +22,11 @@ export async function GET(
 
   // La démonstration porte une référence Chorus Pro inventée : interroger
   // l'administration avec un numéro qui n'existe pas n'apprend rien.
-  if (await estCompteDemo(user.id)) {
+  const workspaceId = await getWorkspaceUserId(user.id);
+  if ((await estCompteDemo(workspaceId)) || (await estCompteDemo(user.id))) {
     return NextResponse.json({ error: "DEMO", message: MESSAGE_DEMO_TIERS }, { status: 403 });
   }
 
-  const workspaceId = await getWorkspaceUserId(user.id);
   const admin = createAdminClient();
 
   const { data: invoice } = await admin

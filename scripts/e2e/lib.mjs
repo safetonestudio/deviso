@@ -193,7 +193,9 @@ export async function openSession(label) {
 
   // `cookie` est exposé pour les téléchargements binaires : `call` lit la réponse
   // en texte, ce qui corromprait un PDF.
-  return { label, call, cookie, userId: me.body.profile.id, email: me.body.profile.email, authEmail };
+  // `accessToken` sert aux contrôles qui frappent directement l'API REST de
+  // Supabase (RLS), sans passer par les routes de l'application.
+  return { label, call, cookie, accessToken: tokens.access_token, userId: me.body.profile.id, email: me.body.profile.email, authEmail };
 }
 
 /** Session anonyme, pour vérifier que les routes refusent bien ce qu'elles doivent refuser. */

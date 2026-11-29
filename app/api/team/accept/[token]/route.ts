@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { synchroniserSieges } from "@/lib/stripe-seats";
+import { invitationDemoRefusee } from "@/lib/garde-demo";
 
 type Params = { params: Promise<{ token: string }> };
 
@@ -55,6 +56,20 @@ export async function GET(_req: NextRequest, { params }: Params) {
     String(user.email ?? "").trim().toLowerCase() !==
     String(invite.email ?? "").trim().toLowerCase()
   ) {
+    return NextResponse.redirect(`${baseUrl}/dashboard?invite=wrong_account`);
+  }
+
+  // Un vrai compte n'entre jamais dans l'espace d'une démonstration
+  // (lib/garde-demo.ts, `invitationDemoRefusee`). Deux démos entre elles, oui :
+  // la suite de tests les rattache ainsi.
+  let refusDemo: boolean;
+  try {
+    refusDemo = await invitationDemoRefusee(invite.owner_id, user.id, admin);
+  } catch (err) {
+    console.error("[team/accept] garde démo illisible :", err);
+    return NextResponse.redirect(`${baseUrl}/dashboard?invite=error`);
+  }
+  if (refusDemo) {
     return NextResponse.redirect(`${baseUrl}/dashboard?invite=wrong_account`);
   }
 

@@ -50,8 +50,18 @@ export async function envoyerCourriel(
   userId: string,
   message: Parameters<typeof resend.emails.send>[0]
 ): Promise<{ error: { message: string } | null; simule?: boolean }> {
-  const { estCompteDemo } = await import("@/lib/garde-demo");
-  if (await estCompteDemo(userId)) {
+  // `estEspaceDemo`, pas `estCompteDemo` : un vrai compte rattaché à l'espace
+  // d'une démo ne doit pas non plus écrire au monde (voir lib/garde-demo.ts).
+  // Une lecture impossible renvoie une ERREUR d'envoi (rien ne part) au lieu de
+  // lever : crons et webhook appelants n'attrapent pas tous les exceptions.
+  const { estEspaceDemo } = await import("@/lib/garde-demo");
+  let demo: boolean;
+  try {
+    demo = await estEspaceDemo(userId);
+  } catch (err) {
+    return { error: { message: err instanceof Error ? err.message : String(err) } };
+  }
+  if (demo) {
     const destinataire = Array.isArray(message.to) ? message.to.join(", ") : message.to;
     console.info(`[demo] courriel NON envoyé à ${destinataire}, « ${message.subject} »`);
     return { error: null, simule: true };

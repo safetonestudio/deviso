@@ -7,6 +7,7 @@ import { piedDePageMarque } from "@/lib/emails/branding";
 import { cronAutorise } from "@/lib/cron-auth";
 import { numeroDocument } from "@/lib/numerotation";
 import { resoudreCategorieModele } from "@/lib/nature-operation";
+import { canName } from "@/lib/plans";
 
 // Vercel cron, déclenché quotidiennement à 7h
 // Génère les factures récurrentes dont la date de facturation est arrivée
@@ -59,7 +60,17 @@ export async function GET(req: NextRequest) {
 
     if (!profile) continue;
 
-    // Numéro de facture : la règle partagée, et surtout PAS de repli.
+    // Formule vérifiée ICI, pas seulement à la création du modèle (revue du
+    // 29/11/2026). Le modèle s'écrit aussi directement en base (politique RLS
+    // de l'espace) : un compte gratuit, ouvert en un clic, posait un modèle
+    // avec l'adresse de son choix, et ce cron émettait chaque mois une facture
+    // numérotée envoyée depuis getdeviso.fr. Même règle que la route (fonction
+    // « recurring ») : un compte sans formule (essai échu, résilié, fin de
+    // bêta) n'émet plus rien, comme il ne peut plus créer de facture.
+    if (!canName(profile.plan, "recurring")) continue;
+
+    // Numéro de facture : la règle partagée, et surtout PAS de repli (le tirage
+    // lui-même est plus bas, après la réservation de l'échéance).
     //
     // Cette ligne était `invoiceNumber || \`${année}-REC\``, exactement le
     // motif que `lib/numerotation.ts` documente comme ayant déjà causé un
@@ -86,13 +97,6 @@ export async function GET(req: NextRequest) {
       continue;
     }
 
-    let number: string;
-    try {
-      number = await numeroDocument(supabase, rec.user_id, "standard");
-    } catch (err) {
-      console.error(`[cron/recurring] ${rec.id} : numérotation indisponible`, err);
-      continue;
-    }
 
     // Totaux arrondis au centime, comme partout ailleurs : sans cela la somme
     // des lignes du PDF ne correspond pas au total imprimé, et le XML embarqué
@@ -124,7 +128,7 @@ export async function GET(req: NextRequest) {
      * l'opération sûre même si deux exécutions du cron se croisent, Vercel
      * garantit « au moins une fois », pas « exactement une fois ».
      */
-    const next_billing_date = computeNextBillingDate(rec.interval, rec.day_of_month, rec.next_billing_date);
+    let next_billing_date = computeNextBillingDate(rec.interval, rec.day_of_month, rec.next_billing_date);
     // Garde en dernier ressort : si la date n'a pas avancé (intervalle
     // inconnu arrivé par un import ou une correction en base, il n'y a pas de
     // contrainte CHECK ni de route de mise à jour aujourd'hui), la réservation
@@ -137,6 +141,17 @@ export async function GET(req: NextRequest) {
       );
       continue;
     }
+    // Échéances manquées (modèle remis en service après une pause, cron
+    // interrompu) : UNE facture pour la période courante, et la prochaine
+    // échéance placée dans le futur. Avancer d'une seule période à partir de
+    // l'ancienne date faisait émettre une facture PAR JOUR jusqu'à rattraper le
+    // retard : un modèle en pause depuis juillet, réactivé le 29/11, envoyait
+    // cinq factures numérotées au client en cinq jours (revue du 29/11/2026).
+    for (let garde = 0; next_billing_date <= today && garde < 600; garde++) {
+      const suivante = computeNextBillingDate(rec.interval, rec.day_of_month, next_billing_date);
+      if (suivante <= next_billing_date) break;
+      next_billing_date = suivante;
+    }
     const { data: reservee } = await supabase
       .from("recurring_invoices")
       .update({ last_billed_at: new Date().toISOString(), next_billing_date })
@@ -146,6 +161,24 @@ export async function GET(req: NextRequest) {
 
     if (!reservee || reservee.length === 0) {
       // Une autre exécution s'en occupe déjà.
+      continue;
+    }
+
+    // Le numéro est tiré APRÈS la réservation (revue du 29/11/2026) : tiré
+    // avant, une exécution concurrente qui perdait la réservation l'avait déjà
+    // consommé, et la séquence gardait un trou définitif. Si la numérotation
+    // échoue ici, aucun numéro n'est sorti : on rend l'échéance (sous condition
+    // qu'elle n'ait pas rebougé) pour qu'elle repasse demain.
+    let number: string;
+    try {
+      number = await numeroDocument(supabase, rec.user_id, "standard");
+    } catch (err) {
+      console.error(`[cron/recurring] ${rec.id} : numérotation indisponible, échéance rendue`, err);
+      await supabase
+        .from("recurring_invoices")
+        .update({ next_billing_date: rec.next_billing_date })
+        .eq("id", rec.id)
+        .eq("next_billing_date", next_billing_date);
       continue;
     }
 

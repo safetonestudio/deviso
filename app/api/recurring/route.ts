@@ -4,41 +4,24 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { can } from "@/lib/plans";
 import { getPlan, type Plan } from "@/lib/stripe";
 import { ligneNegative, nettoyerNature, resoudreCategorie } from "@/lib/nature-operation";
+import { getWorkspaceUserId } from "@/lib/workspace";
+import { exigerActe } from "@/lib/droits";
 
 /**
- * Résout l'owner effectif : si l'utilisateur est un collaborateur d'une équipe Pro,
- * retourne l'owner_id. Sinon retourne user.id directement.
- * Le plan Pro est vérifié sur le profil de l'owner.
+ * Résout l'espace effectif et sa formule.
+ *
+ * Revue du 29/11/2026 : cette fonction avait sa propre règle d'appartenance,
+ * différente de `getWorkspaceUserId`. Elle ne distinguait pas le rôle
+ * `comptable`, si bien qu'un expert-comptable (lecture seule) rattaché à un
+ * client créait, modifiait ou supprimait les factures récurrentes de ce client,
+ * que le cron émettait et envoyait ensuite en son nom. On reprend la règle
+ * commune : un comptable ne résout jamais vers le dossier d'un client.
  */
 async function resolveOwner(userId: string): Promise<{ ownerId: string; plan: Plan }> {
+  const ownerId = await getWorkspaceUserId(userId);
   const admin = createAdminClient();
-
-  // Cas 1 : l'utilisateur a lui-même une offre payante (Solo ou Pro)
-  const { data: ownProfile } = await admin
-    .from("profiles")
-    .select("plan")
-    .eq("id", userId)
-    .single();
-
-  const ownPlan = getPlan(ownProfile?.plan);
-  if (ownPlan !== "free") {
-    return { ownerId: userId, plan: ownPlan };
-  }
-
-  // Cas 2 : l'utilisateur est collaborateur d'un workspace (équipe Pro)
-  const { data: membership } = await admin
-    .from("team_members")
-    .select("owner_id, profiles!team_members_owner_id_fkey(plan)")
-    .eq("member_id", userId)
-    .eq("status", "active")
-    .single();
-
-  if (membership?.owner_id) {
-    const ownerPlan = (membership as unknown as { profiles?: { plan: string } | null }).profiles?.plan;
-    return { ownerId: membership.owner_id, plan: getPlan(ownerPlan) };
-  }
-
-  return { ownerId: userId, plan: ownPlan };
+  const { data: profil } = await admin.from("profiles").select("plan").eq("id", ownerId).maybeSingle();
+  return { ownerId, plan: getPlan(profil?.plan) };
 }
 
 // GET /api/recurring, liste les factures récurrentes de l'utilisateur
@@ -73,6 +56,10 @@ export async function POST(req: NextRequest) {
   if (!can(plan, "recurring")) {
     return NextResponse.json({ error: "PRO_REQUIRED" }, { status: 403 });
   }
+  // Un modèle récurrent émet et ENVOIE une facture au client à chaque échéance :
+  // c'est l'acte « envoyer une facture », soumis à la même autorisation.
+  const refusActe = await exigerActe(user.id, ownerId, "envoyer_facture");
+  if (refusActe) return refusActe;
 
   const body = await req.json();
   const { client_name, client_email, client_company, client_address, items, tva_rate, payment_terms, notes, interval, day_of_month } = body;
@@ -160,6 +147,8 @@ export async function PATCH(req: NextRequest) {
 
   const { ownerId, plan } = await resolveOwner(user.id);
   if (!can(plan, "recurring")) return NextResponse.json({ error: "PRO_REQUIRED" }, { status: 403 });
+  const refusActe = await exigerActe(user.id, ownerId, "envoyer_facture");
+  if (refusActe) return refusActe;
 
   const body = await req.json();
   const admin = createAdminClient();

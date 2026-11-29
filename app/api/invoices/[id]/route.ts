@@ -99,7 +99,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     "client_address", "client_vat_number", "items", "tva_rate",
     "issue_date", "due_date", "payment_terms", "notes", "invoice_type",
     "deposit_percentage", "linked_invoice_id", "operation_category",
-    "payment_on_debit", "type_code", "chorus_pro_ref", "chorus_pro_submitted_at",
+    // `chorus_pro_ref` / `chorus_pro_submitted_at` n'y sont PLUS (revue du
+    // 29/11/2026) : seule la route de dépôt les écrit. Les laisser ici
+    // permettait `{ chorus_pro_ref: null }`, qui dégelait une facture déposée,
+    // puis une réécriture de son contenu et un second dépôt chez la collectivité.
+    "payment_on_debit", "type_code",
     // Date réelle de l'encaissement. Voir le commentaire de la colonne : c'est
     // elle qui détermine la période d'exigibilité déclarée, et elle n'est plus
     // corrigeable une fois le `fr:212` parti.
@@ -166,6 +170,28 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     Boolean(current?.superpdp_invoice_id) ||
     Boolean(current?.chorus_pro_ref) ||
     current?.status === "paid";
+  // Ressortir une facture de l'état « payée » annule un encaissement : c'est
+  // le même acte que le pointer, réservé au titulaire. Sans cette garde, un
+  // membre muni du seul droit `envoyer_facture` repassait une facture payée en
+  // « envoyée », ce qui la dégelait.
+  if (current?.status === "paid" && typeof body.status === "string" && body.status !== "paid") {
+    const refusT = exigerTitulaire(user.id, workspaceId);
+    if (refusT) return refusT;
+  }
+  // Une facture émise (transmise, déposée, encaissée) ne redevient jamais un
+  // brouillon : « brouillon » est précisément ce qui rendait son contenu de
+  // nouveau modifiable, et n'importe quel membre pouvait le poser.
+  if (factureFigee && body.status === "draft") {
+    return NextResponse.json(
+      {
+        error: "FACTURE_FIGEE",
+        message:
+          "Cette facture a été émise (transmise, déposée ou encaissée) : elle ne peut pas " +
+          "redevenir un brouillon. Pour la corriger, créez un avoir.",
+      },
+      { status: 409 }
+    );
+  }
   if (modifieContenu && factureFigee) {
     return NextResponse.json(
       {

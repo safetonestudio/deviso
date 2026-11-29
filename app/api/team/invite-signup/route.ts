@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { invitationDemoRefusee } from "@/lib/garde-demo";
 
 // POST /api/team/invite-signup
 // Crée un compte sans email de confirmation (réservé au flow d'invitation)
@@ -37,6 +38,17 @@ export async function POST(req: NextRequest) {
   }
   if (invite.status === "active") {
     return NextResponse.json({ error: "already_accepted" }, { status: 409 });
+  }
+
+  // Une invitation émise depuis la démonstration ne crée jamais de vrai compte
+  // (lib/garde-demo.ts, `invitationDemoRefusee`) : sinon un visiteur se
+  // fabriquait un compte confirmé, hors démo, qui envoyait de vrais courriels
+  // et contournait la fermeture des inscriptions de la bêta.
+  if (await invitationDemoRefusee(invite.owner_id, null, admin)) {
+    return NextResponse.json(
+      { error: "INVITATION_DEMO", message: "Cette invitation provient d'un espace de démonstration : elle ne permet pas de créer un compte." },
+      { status: 403 }
+    );
   }
 
   // L'adresse créée DOIT être celle qui a été invitée.

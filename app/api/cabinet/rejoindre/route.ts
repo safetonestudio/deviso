@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { invitationDemoRefusee } from "@/lib/garde-demo";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ROLE_COMPTABLE, PLANS_ACCES_COMPTABLE } from "@/lib/droits";
@@ -70,6 +71,17 @@ export async function POST(req: NextRequest) {
   // echouer le lien (l'affichage cote client retombe sur « Votre cabinet »).
   const emailCab = cabUser?.user?.email ?? "";
   const nowIso = new Date().toISOString();
+
+  // Un vrai cabinet n'entre jamais dans l'espace d'une demonstration (revue du
+  // 29/11/2026, lib/garde-demo.ts) : un prospect qui saisissait dans la demo le
+  // code de son vrai cabinet le rattachait a des donnees fictives et brulait le
+  // code. Verifie AVANT de reserver le code, pour ne pas le consommer.
+  if (await invitationDemoRefusee(user.id, invit.cabinet_id, admin)) {
+    return NextResponse.json(
+      { error: "DEMO", message: "Le rattachement d'un cabinet n'est pas disponible en mode demonstration. Creez un compte pour inviter votre cabinet." },
+      { status: 403 },
+    );
+  }
 
   // 1. Reserver le code de facon ATOMIQUE : deux clients qui saisiraient le
   //    meme code au meme instant ne peuvent pas tous deux le consommer.
