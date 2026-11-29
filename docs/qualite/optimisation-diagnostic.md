@@ -184,7 +184,7 @@ faire le point avant 6 et au-delà.
 - `lib/devis-donnees.ts:16` crée un client « service role » au chargement du module.
 - Routes qui n'utilisent pas l'espace de travail : `api/recurring`, `stripe/checkout`,
   `stripe/portal`, `profile/logo`, `superpdp/factures-recues` (liste) ; à vérifier pour un
-  membre d'équipe.
+  membre d'équipe. Réponse de la revue (29/11) : `api/recurring` corrigé par elle ; `stripe/checkout` et `stripe/portal` sur `user.id` sont voulus (titulaire seul) ; arrondis et `factures-recues` consignés « à décider » dans `docs/qualite/revue-code-2026-11.md`.
 - Arrondis `Math.round(x*100)/100` hors `lib/montants.ts` (23 occurrences), notamment dans les
   formulaires de création : risque de centime faux sur les demi-centimes, ce qui change un
   montant, donc hors de cette session.
