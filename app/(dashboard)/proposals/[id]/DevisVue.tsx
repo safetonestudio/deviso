@@ -29,14 +29,7 @@ import {
   PageDocument, Pastille, PanneauActions, BoutonPrincipal, BoutonListe, Retour, ZoneSuppression,
   Suivi, Info, type Ton, type EtapeSuivi,
 } from "@/components/document/PageDocument";
-
-const STATUTS: Record<string, { libelle: string; ton: Ton }> = {
-  draft: { libelle: "Brouillon", ton: "neutre" },
-  sent: { libelle: "Envoyé", ton: "info" },
-  viewed: { libelle: "Consulté", ton: "attention" },
-  signed: { libelle: "Signé", ton: "succes" },
-  declined: { libelle: "Refusé", ton: "danger" },
-};
+import { statutDevis } from "@/lib/statuts";
 
 const jour = (d: string) => new Date(d).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
 const jourCourt = (d: string) =>
@@ -455,7 +448,7 @@ export default function DevisVue({ proposal, profile, shareUrl, isOwner }: Props
     </div>
   );
 
-  const st = STATUTS[statut] ?? STATUTS.draft;
+  const st = statutDevis(statut);
   const dates = [
     `Créé le ${jour(proposal.created_at)}`,
     proposal.valid_until ? `Valable jusqu'au ${jour(proposal.valid_until)}` : null,

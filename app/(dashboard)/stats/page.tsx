@@ -282,7 +282,7 @@ export default function StatsPage() {
                 {[
                   { label: "Créés", value: stats.funnel.created, color: "bg-gray-600" },
                   { label: "Envoyés", value: stats.funnel.sent, color: "bg-blue-600" },
-                  { label: "Vus", value: stats.funnel.viewed, color: "bg-indigo-500" },
+                  { label: "Consultés", value: stats.funnel.viewed, color: "bg-amber-500" },
                   { label: "Signés", value: stats.funnel.signed, color: "bg-emerald-500" },
                   { label: "Refusés", value: stats.funnel.declined, color: "bg-red-500/60" },
                 ].map((stage, i, arr) => {

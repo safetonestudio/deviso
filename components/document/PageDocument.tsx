@@ -20,16 +20,12 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDown, type LucideIcon } from "lucide-react";
+import { CLASSES_TON, type TonStatut } from "@/lib/statuts";
 
-export type Ton = "neutre" | "info" | "succes" | "attention" | "danger";
+export type Ton = TonStatut;
 
-const PASTILLE: Record<Ton, string> = {
-  neutre: "bg-ds-elevated text-gray-400",
-  info: "bg-blue-500/10 text-blue-400",
-  succes: "bg-emerald-500/10 text-emerald-400",
-  attention: "bg-amber-500/10 text-amber-400",
-  danger: "bg-red-500/10 text-red-400",
-};
+// Couleurs des tons : lib/statuts.ts, partagées avec les listes et le tableau de bord.
+const PASTILLE: Record<Ton, string> = CLASSES_TON;
 
 export function Pastille({ ton = "neutre", children }: { ton?: Ton; children: ReactNode }) {
   return (

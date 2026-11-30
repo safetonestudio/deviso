@@ -25,21 +25,7 @@ import type { FactureCabinet } from "@/lib/cabinet-dossiers";
 import { accord } from "@/lib/pluriel";
 import { Receipt, FileText, ArrowRight, Plus, Wallet, Hourglass, CircleCheck, FileSignature } from "lucide-react";
 import { eurosEntiers } from "@/lib/format";
-
-const PROPOSAL_STATUS: Record<string, { label: string; color: string }> = {
-  draft:    { label: "Brouillon",  color: "bg-ds-elevated text-gray-400" },
-  sent:     { label: "Envoyé",     color: "bg-ds-elevated text-ink" },
-  viewed:   { label: "Consulté",   color: "bg-indigo-500/10 text-indigo-400" },
-  signed:   { label: "Signé",      color: "bg-emerald-500/10 text-emerald-400" },
-  declined: { label: "Refusé",     color: "bg-red-500/10 text-red-400" },
-};
-
-const INVOICE_STATUS: Record<string, { label: string; color: string }> = {
-  draft:     { label: "Brouillon",  color: "bg-ds-elevated text-gray-400" },
-  sent:      { label: "Envoyée",    color: "bg-ds-elevated text-ink" },
-  paid:      { label: "Payée",      color: "bg-emerald-500/10 text-emerald-400" },
-  cancelled: { label: "Annulée",    color: "bg-red-500/10 text-red-400" },
-};
+import { statutDevis, statutFacture, CLASSES_TON } from "@/lib/statuts";
 
 function daysSince(dateStr: string) {
   return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86_400_000);
@@ -348,7 +334,7 @@ export default async function DashboardPage() {
             <BarreParts
               description={`Devis en attente : ${devisConsultes} ${accord(devisConsultes, "consulté")}, ${pendingProposals.length - devisConsultes} ${accord(pendingProposals.length - devisConsultes, "envoyé")} non ${accord(pendingProposals.length - devisConsultes, "ouvert")}`}
               parts={[
-                { valeur: devisConsultes, classe: "bg-indigo-500", libelle: `Consulté${devisConsultes > 1 ? "s" : ""} ${devisConsultes}` },
+                { valeur: devisConsultes, classe: "bg-amber-500", libelle: `Consulté${devisConsultes > 1 ? "s" : ""} ${devisConsultes}` },
                 { valeur: pendingProposals.length - devisConsultes, classe: "bg-gray-400", libelle: `Non ouvert${pendingProposals.length - devisConsultes > 1 ? "s" : ""} ${pendingProposals.length - devisConsultes}` },
               ]}
             />
@@ -450,7 +436,7 @@ export default async function DashboardPage() {
               </div>
               <div className="divide-y divide-ds-border">
               {recentProposals.map((proposal) => {
-                const s   = PROPOSAL_STATUS[proposal.status] ?? PROPOSAL_STATUS.draft;
+                const s   = statutDevis(proposal.status);
                 const age = daysSince(proposal.created_at);
                 return (
                   <Link
@@ -471,7 +457,7 @@ export default async function DashboardPage() {
                       </div>
                     </div>
                     <div className="contents">
-                      <span className={`justify-self-start text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${s.color}`}>{s.label}</span>
+                      <span className={`justify-self-start text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${CLASSES_TON[s.ton]}`}>{s.libelle}</span>
                       <span className="font-semibold text-ink text-sm tabular-nums text-right justify-self-end">{eurosEntiers(proposal.total_ttc)}</span>
                     </div>
                   </Link>
@@ -515,7 +501,7 @@ export default async function DashboardPage() {
               </div>
               <div className="divide-y divide-ds-border">
                 {recentInvoices.map((invoice) => {
-                  const s         = INVOICE_STATUS[invoice.status] ?? INVOICE_STATUS.draft;
+                  const s         = statutFacture(invoice.status);
                   const isOverdue = invoice.status === "sent" && invoice.due_date && new Date(invoice.due_date) < now;
                   return (
                     <Link
@@ -537,8 +523,8 @@ export default async function DashboardPage() {
                         </div>
                       </div>
                       <div className="contents">
-                        <span className={`justify-self-start text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${isOverdue ? "bg-amber-500/10 text-amber-400" : s.color}`}>
-                          {isOverdue ? "En retard" : s.label}
+                        <span className={`justify-self-start text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${isOverdue ? "bg-amber-500/10 text-amber-400" : CLASSES_TON[s.ton]}`}>
+                          {isOverdue ? "En retard" : s.libelle}
                         </span>
                         <span className="font-semibold text-ink text-sm tabular-nums text-right justify-self-end">{eurosEntiers(invoice.total_ttc)}</span>
                       </div>

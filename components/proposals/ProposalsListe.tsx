@@ -3,16 +3,9 @@
 import { useState } from "react";
 import { BarreRecherche } from "@/components/ui/BarreRecherche";
 import type { Proposal } from "@/types";
-import { CarteDepliable, Puce, TuileSynthese, Champ, type Ton } from "@/components/ui/CarteDepliable";
+import { CarteDepliable, PuceCouleur, TuileSynthese, Champ } from "@/components/ui/CarteDepliable";
 import { euros } from "@/lib/format";
-
-const STATUT: Record<string, { texte: string; ton: Ton }> = {
-  draft: { texte: "Brouillon", ton: "neutre" },
-  sent: { texte: "Envoyé", ton: "neutre" },
-  viewed: { texte: "Consulté", ton: "attention" },
-  signed: { texte: "Signé", ton: "bien" },
-  declined: { texte: "Refusé", ton: "attention" },
-};
+import { statutDevis, CLASSES_TON_BORDURE } from "@/lib/statuts";
 
 function jour(v: string | null) {
   if (!v) return "-";
@@ -56,13 +49,13 @@ export function ProposalsListe({ proposals }: { proposals: Proposal[] }) {
 
       <div className="space-y-2.5 mt-4">
         {liste.map((p) => {
-          const s = STATUT[p.status] ?? STATUT.draft;
+          const s = statutDevis(p.status);
           const expire = p.valid_until;
           return (
             <CarteDepliable
               key={p.id}
               titre={p.client_name || p.title || "-"}
-              pastilles={<Puce ton={s.ton} texte={s.texte} />}
+              pastilles={<PuceCouleur classe={CLASSES_TON_BORDURE[s.ton]} texte={s.libelle} />}
               sousTitre={
                 <span className="text-gray-400">
                   {expire ? `Expire le ${jour(expire)}` : `Créé le ${jour(p.created_at)}`}

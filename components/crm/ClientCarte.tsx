@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Phone, Pencil, Check, X } from "lucide-react";
 import { CarteDepliable, Puce, Champ } from "@/components/ui/CarteDepliable";
 import { euros, dateMoisCourt } from "@/lib/format";
+import { statutDevis, statutFacture, CLASSES_TON } from "@/lib/statuts";
 
 export interface CRMProposal {
   id: string;
@@ -46,21 +47,6 @@ export interface ClientData {
   ca_pending: number;
   last_activity: string;
 }
-
-const PROPOSAL_STATUS: Record<string, { label: string; color: string }> = {
-  draft: { label: "Brouillon", color: "bg-ds-elevated text-gray-400" },
-  sent: { label: "Envoyé", color: "bg-blue-500/10 text-blue-400" },
-  viewed: { label: "Vu", color: "bg-amber-500/10 text-amber-400" },
-  signed: { label: "Signé", color: "bg-emerald-500/10 text-emerald-400" },
-  declined: { label: "Refusé", color: "bg-red-500/10 text-red-400" },
-};
-
-const INVOICE_STATUS: Record<string, { label: string; color: string }> = {
-  draft: { label: "Brouillon", color: "bg-ds-elevated text-gray-400" },
-  sent: { label: "Envoyée", color: "bg-blue-500/10 text-blue-400" },
-  paid: { label: "Payée", color: "bg-emerald-500/10 text-emerald-400" },
-  cancelled: { label: "Annulée", color: "bg-red-500/10 text-red-400" },
-};
 
 
 export function ClientCarte({
@@ -160,7 +146,7 @@ export function ClientCarte({
           <h3 className="text-xs font-semibold text-gray-500 mb-2">Devis ({c.proposals.length})</h3>
           <div className="space-y-2">
             {c.proposals.map((p) => {
-              const st = PROPOSAL_STATUS[p.status] ?? { label: p.status, color: "bg-ds-elevated text-gray-400" };
+              const st = statutDevis(p.status);
               return (
                 <Link
                   key={p.id}
@@ -172,7 +158,7 @@ export function ClientCarte({
                     <div className="text-xs text-gray-500">{p.proposal_number} · {dateMoisCourt(p.created_at)}</div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${st.color}`}>{st.label}</span>
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${CLASSES_TON[st.ton]}`}>{st.libelle}</span>
                     <span className="text-sm font-semibold text-gray-300">{euros(p.total_ttc)}</span>
                   </div>
                 </Link>
@@ -187,7 +173,7 @@ export function ClientCarte({
           <h3 className="text-xs font-semibold text-gray-500 mb-2">Factures ({c.invoices.length})</h3>
           <div className="space-y-2">
             {c.invoices.map((inv) => {
-              const st = INVOICE_STATUS[inv.status] ?? { label: inv.status, color: "bg-ds-elevated text-gray-400" };
+              const st = statutFacture(inv.status);
               return (
                 <Link
                   key={inv.id}
@@ -199,7 +185,7 @@ export function ClientCarte({
                     <div className="text-xs text-gray-500">{dateMoisCourt(inv.created_at)}</div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${st.color}`}>{st.label}</span>
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${CLASSES_TON[st.ton]}`}>{st.libelle}</span>
                     <span className="text-sm font-semibold text-gray-300">{euros(inv.total_ttc)}</span>
                   </div>
                 </Link>

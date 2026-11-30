@@ -1,6 +1,7 @@
 import { arrondi2, tvaSurBase } from "./montants";
 import { ventilationTva, tauxLigne, type LigneMontant } from "./tva";
 import { estNatureLigne } from "./nature-operation";
+import { statutFacture } from "./statuts";
 import { PLAN_PAR_DEFAUT, type PlanComptesFec } from "./plan-comptes-fec";
 
 /**
@@ -589,13 +590,6 @@ export function genererCsvFactures(invoices: FactureExport[]): string {
     return n.toFixed(2).replace(".", ",");
   }
 
-  const STATUS_FR: Record<string, string> = {
-    draft: "Brouillon",
-    sent: "Envoyée",
-    paid: "Payée",
-    cancelled: "Annulée",
-  };
-
   const headers = [
     "Numéro", "Date d'émission", "Date d'échéance", "Client", "Entreprise client",
     "SIREN client", "Statut", "Montant HT (€)", "TVA %", "Montant TVA (€)",
@@ -607,7 +601,7 @@ export function genererCsvFactures(invoices: FactureExport[]): string {
     return [
       esc(inv.invoice_number), esc(fmtDate(inv.issue_date)), esc(fmtDate(inv.due_date)),
       esc(inv.client_name), esc(inv.client_company), esc(inv.client_siren),
-      esc(STATUS_FR[inv.status] ?? inv.status), fmtAmt(inv.total_ht), fmtAmt(inv.tva_rate),
+      esc(statutFacture(inv.status).libelle), fmtAmt(inv.total_ht), fmtAmt(inv.tva_rate),
       fmtAmt(tva), fmtAmt(inv.total_ttc), esc(inv.payment_link_url),
     ];
   });

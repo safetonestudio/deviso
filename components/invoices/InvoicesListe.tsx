@@ -8,13 +8,7 @@ import { etatPdp } from "@/lib/superpdp-etat-facture";
 import { phraseManques } from "@/lib/superpdp-precontrole";
 import { CarteDepliable, PuceCouleur, TuileSynthese, Champ } from "@/components/ui/CarteDepliable";
 import { euros, dateCourte } from "@/lib/format";
-
-const STATUT: Record<string, { label: string; classe: string }> = {
-  draft: { label: "Brouillon", classe: "bg-ds-elevated text-gray-300 border-ds-border" },
-  sent: { label: "Envoyée", classe: "bg-ds-elevated text-ink border-ds-border" },
-  paid: { label: "Payée", classe: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" },
-  cancelled: { label: "Annulée", classe: "bg-red-500/10 text-red-400 border-red-500/20" },
-};
+import { statutFacture, CLASSES_TON_BORDURE } from "@/lib/statuts";
 
 const TYPE_SUFFIXE: Record<string, string> = {
   acompte: " · acompte",
@@ -81,7 +75,7 @@ export function InvoicesListe({
 
       <div className="space-y-2.5 mt-4">
         {liste.map((inv) => {
-          const s = STATUT[inv.status] ?? { label: inv.status, classe: "bg-ds-elevated text-gray-300 border-ds-border" };
+          const s = statutFacture(inv.status);
           const e = raccordePdp ? etatPdp(inv, sandboxPdp) : null;
           const transmettreMtn = !!(e?.aFaire && peutTransmettre);
           return (
@@ -90,7 +84,7 @@ export function InvoicesListe({
               titre={inv.client_company || inv.client_name || "-"}
               pastilles={
                 <>
-                  <PuceCouleur classe={s.classe} texte={s.label} />
+                  <PuceCouleur classe={CLASSES_TON_BORDURE[s.ton]} texte={s.libelle} />
                   {e && !e.aFaire && (
                     <span
                       className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap ${e.classe}`}

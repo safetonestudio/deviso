@@ -40,13 +40,7 @@ import { estAPointer, joursDeRetard, ESPACEMENT_JOURS } from "@/lib/pointage-reg
 import { encaissementADeclarer } from "@/lib/encaissement-men";
 import { couleurEtatChorus, libelleEtatFlux } from "@/lib/chorus-etats";
 import { euros, dateLongue } from "@/lib/format";
-
-const STATUTS: Record<string, { libelle: string; ton: Ton }> = {
-  draft: { libelle: "Brouillon", ton: "neutre" },
-  sent: { libelle: "Envoyée", ton: "info" },
-  paid: { libelle: "Payée", ton: "succes" },
-  cancelled: { libelle: "Annulée", ton: "danger" },
-};
+import { statutFacture } from "@/lib/statuts";
 
 const CHORUS_STATUS_MAP: Record<string, { label: string; color: string }> = {
   DEPOSEE:             { label: "Déposée",               color: "blue" },
@@ -829,7 +823,7 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
   );
 
   // ── En-tête ──
-  const st = echue ? { libelle: "Échue", ton: "attention" as Ton } : STATUTS[inv.status] ?? { libelle: inv.status, ton: "neutre" as Ton };
+  const st = echue ? { libelle: "Échue", ton: "attention" as Ton } : statutFacture(inv.status);
   const pastilles = (
     <>
       <Pastille ton={st.ton}>{st.libelle}</Pastille>

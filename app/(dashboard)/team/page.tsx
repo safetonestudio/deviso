@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { GrillePermissions, type PermissionsMembre } from "@/components/PermissionsMembre";
 import { eurosEntiers, dateMoisCourt } from "@/lib/format";
+import { statutDevis, CLASSES_TON_BORDURE } from "@/lib/statuts";
 
 interface Member {
   id: string;
@@ -62,14 +63,6 @@ interface GlobalStats {
 function initials(name: string) {
   return name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
 }
-
-const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  draft:    { label: "Brouillon",   color: "text-gray-400 bg-gray-500/10 border-gray-500/20" },
-  sent:     { label: "Envoyé",      color: "text-blue-400 bg-blue-500/10 border-blue-500/20" },
-  viewed:   { label: "Vu",          color: "text-indigo-400 bg-indigo-500/10 border-indigo-500/20" },
-  signed:   { label: "Signé",       color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
-  declined: { label: "Refusé",      color: "text-red-400 bg-red-500/10 border-red-500/20" },
-};
 
 export default function TeamPage() {
   const isMember = useIsMember(); // membres invités : lecture seule, jamais de CTA upgrade
@@ -241,12 +234,12 @@ export default function TeamPage() {
                   </div>
 
                   {member.last_proposal && (() => {
-                    const s = STATUS_LABELS[member.last_proposal.status] || STATUS_LABELS.draft;
+                    const s = statutDevis(member.last_proposal.status);
                     return (
                       <div className="text-right shrink-0">
                         <div className="text-xs text-gray-500 mb-0.5">Dernier devis</div>
                         <div className="text-xs text-ink break-words sm:truncate max-w-[140px]">{member.last_proposal.title}</div>
-                        <span className={`inline-flex mt-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full border ${s.color}`}>{s.label}</span>
+                        <span className={`inline-flex mt-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full border ${CLASSES_TON_BORDURE[s.ton]}`}>{s.libelle}</span>
                       </div>
                     );
                   })()}
