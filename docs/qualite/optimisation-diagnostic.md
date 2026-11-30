@@ -188,3 +188,19 @@ faire le point avant 6 et au-delà.
 - Arrondis `Math.round(x*100)/100` hors `lib/montants.ts` (23 occurrences), notamment dans les
   formulaires de création : risque de centime faux sur les demi-centimes, ce qui change un
   montant, donc hors de cette session.
+
+## 5. Avancement (30/11/2026)
+
+Accord de Selim : « lancer les étapes si elles n'introduisent aucun problème ».
+
+| Étape | État | Preuve |
+|---|---|---|
+| 1. Outillage | **fait** (`tsx` en dépendance, `check:types` en tête de `verify`, `lint` cassé et 3 paquets inutiles retirés) | contre-épreuve de `check:types`, build, contrôles locaux |
+| 2. Formatage unique | **fait** (`lib/format.ts`, 23 copies remplacées) | sorties identiques sur cas limites ; 12 écrans démo identiques au caractère près, ancien code contre nouveau |
+| 3. Statuts uniques | **non fait, décision de Selim** : les copies ne sont pas identiques (« Vu » ou « Consulté » selon l'écran, couleurs différentes partout). Les unifier changerait l'affichage. | |
+| 4. Constantes d'expédition et d'URL | **non fait, volontairement** : `check-emails` repère un envoi au nom de « Deviso » en lisant l'adresse en clair ; une constante le rendrait aveugle (piège déjà documenté dans ce contrôle). Côté URL, 5 lignes seulement sont strictement équivalentes à `appUrl()` ; les autres diffèrent sur des cas limites (`??` / `||`, barre finale, `localhost` pour Super PDP). Gain trop faible pour le risque. | |
+| 5. Espace mémoïsé | **fait** (`cache()` sur `getWorkspaceUserId`, `check-cabinet` adapté) | trace : 1 lecture par page au lieu de 2 ; 7 pages × titulaire/membre identiques ; `test:roles` 50/50 en local |
+
+Constat annexe : `check:comptable` échoue sur 3 points **déjà sur `main`** (téléchargement : document lié et profil d'espace ; motif d'exonération du PDF), indépendants de ces étapes.
+
+Non vérifié : les tests de `verify` qui visent la production (ils ne prouvent qu'après mise en ligne), les pages cabinet (compte cabinet non ouvert), les courriels en vraie boîte (montants formatés par la même fonction, vérifiée à l'identique), rendu téléphone.
