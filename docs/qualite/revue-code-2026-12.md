@@ -49,6 +49,13 @@ Lancement de toute la batterie : `npm run test:beton`. Elle utilise quatre compt
 | F4 | Moyen (conformité) | Une facture ou un devis acceptait un taux de TVA de 250 %, de −20 % ou de 7 % (abrogé). Un prix de 10^308 donnait une facture à 0 €. | Même test. |
 | F5 | Moyen | La modification d'un devis reprenait les totaux envoyés par le navigateur, sans lien avec les lignes. Un devis à signer pouvait afficher « TTC 999 999 € » sur des lignes à 100 €. | Même test. |
 | F6 | Faible | La liste des champs acceptés à la création de facture citait `title`, une colonne inexistante : erreur 500. | Nouveau contrôle `check:listes-blanches` : chaque champ accepté par une route doit exister dans sa table. |
+| F11 | **Élevé** (conformité) | Le numéro de facture envoyé par l'appelant était repris tel quel à la création. Un appel direct choisissait son numéro, ce qui cassait la séquence continue exigée (art. 242 nonies A). Contre-épreuve : « CHOISI-… » accepté en production. Le numéro vient désormais toujours de la séquence. | `test:montants-serveur`. |
+| F12 | Moyen | Les modèles de factures récurrentes n'avaient aucun contrôle de taux ni de montant. Le cron émettait et envoyait sans relecture une facture à 250 %. Un montant démesuré dans un seul modèle faisait planter la boucle : plus aucune facture récurrente n'était émise ce jour-là, pour aucun compte. Contrôle ajouté à la création du modèle et au cron, qui écarte le modèle fautif et continue. | Même test (création). Le cron n'est jamais lancé depuis le poste. |
+| F13 | Faible | Un taux vide valait 0 %. Un produit quantité × prix démesuré passait le contrôle, puis plantait après numérotation. L'écran de devis arrondissait encore à l'ancienne une ligne de catalogue horaire. | Même test. |
+
+Relecture indépendante (agent séparé, qui n'a reçu que les promesses) :
+- elle a trouvé F11, F12 et F13, ainsi qu'un défaut **dans la migration elle-même** : l'avoir d'une facture déposée sur Chorus Pro serait devenu impossible, car l'avoir recopiait une marque de dépôt. C'est corrigé dans la route d'avoir ;
+- ses deux points « à vérifier » sont levés dans le catalogue de production : toutes les colonnes citées existent, `items` est bien `jsonb`, et la politique `member_select` existe.
 
 Mise en œuvre : un seul fichier, `lib/lignes-document.ts`, porte le total exact d'une ligne et le contrôle des taux et montants. Les quatre routes l'appellent.
 
@@ -64,6 +71,7 @@ Mise en œuvre : un seul fichier, `lib/lignes-document.ts`, porte le total exact
 |---|---|---|
 | F3 | **Élevé** (Factur-X) | Une facture qui mélange une ligne à 20 % et une ligne à 0 % produit un Factur-X que la norme rejette. La ligne à 0 % est déclarée « taxée normalement » (S), sans motif d'exonération (BR-S-05, BR-E-10). La correction demande de choisir la catégorie et la mention de la ligne à 0 % (exonérée, débours, hors champ…) : c'est une décision fiscale. Constaté sur 673 des 4 000 factures tirées. |
 | D3 | Élevé (déjà connu) | Taux de ligne différent du taux de la facture : la TVA est calculée au taux de la ligne mais déclarée au taux de la facture. Désormais mesuré : 696 des 4 000 factures tirées. |
+| F14 | Moyen | Un devis **signé** reste modifiable (lignes et totaux), ce qui invalide son empreinte de signature. Recommandation : refuser toute modification de contenu d'un devis signé, comme pour une facture figée. |
 | F10 | Moyen (complète D2) | Dans l'application même, une facture payée se « dégèle » en deux gestes : la repasser « envoyée », puis modifier son contenu. La protection « facture payée » ne tient donc que si D2 est tranché. |
 
 ### Faibles, listés (ne fuient rien, mais ne sont pas du béton)

@@ -5,6 +5,7 @@ import type { GeneratedProposal, ProposalItem } from "@/types";
 import { v4 as uuidv4 } from "uuid";
 import { ventilationTva } from "@/lib/tva";
 import { produitArrondi } from "@/lib/montants";
+import { totalLigne } from "@/lib/lignes-document";
 import { UpgradeButton } from "@/components/UpgradeButton";
 import { LayoutTemplate, ChevronDown, ChevronUp, Clock, Package, Lightbulb, Zap, RotateCcw, Save } from "lucide-react";
 import { GuidedTourBanner } from "@/components/GuidedTourBanner";
@@ -109,7 +110,8 @@ export default function NewProposalPage() {
   }, []);
 
   function applyTemplate(tpl: ProposalTemplate) {
-    const items = tpl.items.map((i) => ({ ...i, id: uuidv4() }));
+    // Totaux de ligne recalculés comme le serveur le fera à l'enregistrement.
+    const items = tpl.items.map((i) => ({ ...i, id: uuidv4(), total: totalLigne(i) }));
     const total_ht = Math.round(items.reduce((s, i) => s + i.total, 0) * 100) / 100;
     const tva = tpl.tva_rate;
     const total_ttc = ventilationTva(items, tva).total_ttc;
@@ -248,7 +250,8 @@ export default function NewProposalPage() {
       quantity,
       unit: item.unit || "forfait",
       unit_price: item.unit_price,
-      total: Math.round(quantity * item.unit_price * 100) / 100,
+      // Même arrondi exact que le serveur (lib/lignes-document.ts).
+      total: produitArrondi(quantity, item.unit_price),
       ...(item.nature ? { nature: item.nature } : {}),
     };
     const items = [...generated.items, newItem];

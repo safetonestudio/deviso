@@ -44,8 +44,9 @@ export type ControleLignes = { ok: true } | { ok: false; erreur: "TAUX_INVALIDE"
  * n'est pas modifié par la requête.
  */
 export function controlerLignes(items: unknown, taux?: unknown): ControleLignes {
-  const tauxValide = (t: unknown) => TAUX_VENTE.includes(Number(t));
-  if (taux !== undefined && taux !== null && !tauxValide(taux)) {
+  // `null` ou "" ne valent pas 0 : un taux envoyé vide est une erreur, pas une franchise.
+  const tauxValide = (t: unknown) => t !== null && t !== "" && TAUX_VENTE.includes(Number(t));
+  if (taux !== undefined && !tauxValide(taux)) {
     return { ok: false, erreur: "TAUX_INVALIDE", message: `Taux de TVA invalide : choisissez parmi ${TAUX_VENTE.join(", ")} %.` };
   }
   for (const l of (Array.isArray(items) ? items : []) as LigneBrute[]) {
@@ -58,6 +59,11 @@ export function controlerLignes(items: unknown, taux?: unknown): ControleLignes 
       if (!Number.isFinite(n) || Math.abs(n) > MONTANT_MAX) {
         return { ok: false, erreur: "MONTANT_INVALIDE", message: "Une quantité ou un prix est invalide ou démesuré." };
       }
+    }
+    // Quantité et prix bornés un à un, leur PRODUIT aussi : 1e9 × 1e9 passait,
+    // puis l'écriture échouait sur la colonne numeric(12,2), après numérotation.
+    if (Math.abs(totalLigne(l ?? {})) > MONTANT_MAX) {
+      return { ok: false, erreur: "MONTANT_INVALIDE", message: "Le montant d'une ligne est démesuré." };
     }
   }
   return { ok: true };

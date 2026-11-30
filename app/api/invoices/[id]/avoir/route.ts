@@ -167,6 +167,15 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: strin
     "chorus_pro_status_date",
     "chorus_pro_motif_rejet",
     "chorus_pro_submitted_at",
+    // Ajoutés le 01/12/2026 : le dépôt Chorus réussi laisse cette marque en
+    // place, recopiée elle faisait naître l'avoir « en cours de dépôt » (et le
+    // déclencheur invoices_integrite le refuse à juste titre). Le pointage et
+    // le mode de règlement appartiennent à l'encaissement de l'original.
+    "chorus_pro_depot_debute_at",
+    "payment_mode",
+    "pointage_demande_at",
+    "pointage_demande_nb",
+    "pointage_pas_encore_at",
   ]);
   const reprise = Object.fromEntries(
     Object.entries(origine as Record<string, unknown>).filter(([k]) => !ecarte.has(k))

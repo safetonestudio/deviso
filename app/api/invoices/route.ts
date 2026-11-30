@@ -124,8 +124,13 @@ export async function POST(req: NextRequest) {
   // Génère le numéro de facture auto si absent. La règle vit dans
   // lib/numerotation.ts, partagée avec la création d'avoir, voir ce fichier
   // pour le pourquoi du refus plutôt que du repli.
-  let invoiceNumber = body.invoice_number;
-  if (!invoiceNumber) {
+  //
+  // Le numéro envoyé par l'appelant est IGNORÉ (01/12/2026) : il était repris
+  // tel quel s'il était fourni, ce qui laissait un appel direct choisir son
+  // numéro et casser la séquence continue exigée (CGI, art. 242 nonies A).
+  // L'écran n'en envoie jamais.
+  let invoiceNumber: string | null = null;
+  {
     try {
       invoiceNumber = await numeroDocument(supabase, workspaceId, invoiceType);
     } catch (err) {
@@ -168,7 +173,6 @@ export async function POST(req: NextRequest) {
     body.seller_address
   );
 
-  const centimes = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
   /**
    * Les totaux sont RECALCULÉS ici, ils ne sont pas repris du corps de requête.

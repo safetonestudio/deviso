@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { controlerLignes } from "@/lib/lignes-document";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { can } from "@/lib/plans";
@@ -81,6 +82,10 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+  // Taux et montants bornés comme sur une facture : le cron émettra et
+  // enverra cette facture sans relecture humaine (lib/lignes-document.ts).
+  const controle = controlerLignes(lignes, tva_rate ?? 0);
+  if (!controle.ok) return NextResponse.json({ error: controle.erreur, message: controle.message }, { status: 400 });
   if (!["monthly", "quarterly", "yearly"].includes(interval)) {
     return NextResponse.json({ error: "Intervalle invalide (monthly | quarterly | yearly)" }, { status: 400 });
   }

@@ -66,9 +66,20 @@ if (fac?.id) {
     const r = await t.call(`/api/invoices/${fac.id}`, { method: "PATCH", body: JSON.stringify(corps) });
     verifier(`facture (modification) : ${nom} refusé`, r.status === 400, `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 120)}`);
   }
+  const vide = await t.call(`/api/invoices/${fac.id}`, { method: "PATCH", body: JSON.stringify({ tva_rate: null }) });
+  verifier("facture (modification) : taux vide refusé (ne vaut pas 0 %)", vide.status === 400, `HTTP ${vide.status}`);
+  const produit = await t.call(`/api/invoices/${fac.id}`, { method: "PATCH", body: JSON.stringify({ items: [{ ...lignes[0], quantity: 1e9, unit_price: 1e9 }] }) });
+  verifier("facture (modification) : quantité × prix démesuré refusé", produit.status === 400, `HTTP ${produit.status}`);
   const r = await t.call("/api/invoices", { method: "POST", body: JSON.stringify({ client_name: "x", items: lignes, tva_rate: 250 }) });
   verifier("facture (création) : taux 250 % refusé", r.status === 400, `HTTP ${r.status}`);
   if (r.status < 300) await t.call(`/api/invoices/${lu(r, "invoice")?.id}`, { method: "DELETE" });
+  // Numérotation : le numéro est celui de la séquence, jamais celui de l'appelant.
+  const choisi = `CHOISI-${Date.now()}`;
+  const n = await t.call("/api/invoices", { method: "POST", body: JSON.stringify({ client_name: "x", items: lignes, tva_rate: 20, invoice_number: choisi }) });
+  const nf = lu(n, "invoice");
+  verifier("facture (création) : un numéro choisi par l'appelant est ignoré", n.status === 201 && nf?.invoice_number && nf.invoice_number !== choisi,
+    `HTTP ${n.status}, numéro ${nf?.invoice_number}`);
+  if (nf?.id) await t.call(`/api/invoices/${nf.id}`, { method: "DELETE" });
   await t.call(`/api/invoices/${fac.id}`, { method: "DELETE" });
 }
 
@@ -87,6 +98,17 @@ if (dev?.id) {
   const taux = await t.call(`/api/proposals/${dev.id}`, { method: "PATCH", body: JSON.stringify({ tva_rate: 250 }) });
   verifier("devis (modification) : taux 250 % refusé", taux.status === 400, `HTTP ${taux.status}`);
   await t.call(`/api/proposals/${dev.id}`, { method: "DELETE" });
+}
+
+// ── 4. Modèle récurrent : le cron émettra sans relecture, mêmes bornes ──────
+{
+  const r = await t.call("/api/recurring", {
+    method: "POST",
+    body: JSON.stringify({ client_name: "Montants serveur", client_email: "montants@deviso.internal", items: [{ ...lignes[0], tva_rate: 250 }], tva_rate: 250, interval: "monthly", day_of_month: 1 }),
+  });
+  verifier("modèle récurrent : taux 250 % refusé", r.status === 400, `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 100)}`);
+  const cree = r.body?.recurring?.id ?? r.body?.id;
+  if (r.status < 300 && cree) await t.call(`/api/recurring?id=${cree}`, { method: "DELETE" });
 }
 
 process.exitCode = bilan() ? 1 : 0;

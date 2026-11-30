@@ -1,5 +1,5 @@
 import { ventilationTva } from "@/lib/tva";
-import { totalLigne } from "@/lib/lignes-document";
+import { controlerLignes, totalLigne } from "@/lib/lignes-document";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateFacturXPdf, facturxFilename } from "@/lib/facturx";
@@ -100,10 +100,19 @@ export async function GET(req: NextRequest) {
     }
 
 
+    // Taux et montants contrôlés AVANT de tirer un numéro : un modèle écrit
+    // avant le contrôle, ou directement en base, ne doit ni émettre une facture
+    // à 250 % ni faire planter la boucle (un calcul démesuré levait une
+    // exception qui arrêtait l'émission de TOUS les comptes suivants).
+    const controle = controlerLignes(rec.items, rec.tva_rate);
+    if (!controle.ok) {
+      console.error(`[cron/recurring] abonnement ${rec.id} (client ${rec.client_name}) NON émis : ${controle.message}`);
+      continue;
+    }
+
     // Totaux arrondis au centime, comme partout ailleurs : sans cela la somme
     // des lignes du PDF ne correspond pas au total imprimé, et le XML embarqué
-    // viole BR-CO-10.
-    // Total de ligne recalculé et arrondi exactement (lib/lignes-document.ts).
+    // viole BR-CO-10. Total de ligne recalculé exactement (lib/lignes-document.ts).
     const lignes = rec.items.map((it) => ({ ...it, total: totalLigne(it) }));
     const vRec = ventilationTva(lignes, rec.tva_rate);
     const total_ht = vRec.total_ht;

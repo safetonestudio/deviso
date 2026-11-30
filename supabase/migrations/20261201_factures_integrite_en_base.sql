@@ -53,6 +53,10 @@ BEGIN
        OR NEW.chorus_pro_motif_rejet IS NOT NULL OR NEW.chorus_pro_depot_debute_at IS NOT NULL THEN
       RAISE EXCEPTION 'Facture : une facture naît brouillon, sans état chez les tiers' USING ERRCODE = '42501';
     END IF;
+    -- L'auteur d'une facture est celui qui la crée, pas un nom choisi.
+    IF NEW.created_by IS NOT NULL AND NEW.created_by IS DISTINCT FROM auth.uid() THEN
+      RAISE EXCEPTION 'Facture : l''auteur est l''utilisateur connecté' USING ERRCODE = '42501';
+    END IF;
     RETURN NEW;
   END IF;
 
