@@ -91,8 +91,11 @@ contreEpreuve("une page admin sans contrôle d'accès", litEnAdmin("const a = cr
 // 5. Un comptable ne resout jamais vers un dossier client.
 {
   const src = lire(join("lib", "workspace.ts"));
-  const corps = src.slice(src.indexOf("export async function getWorkspaceUserId"));
-  const fin = corps.indexOf("\n}\n");
+  // Fonction simple ou enveloppée dans cache() (29/11/2026) : le corps va
+  // jusqu'à la première accolade fermante en début de ligne, « } » ou « }); ».
+  const debut = src.search(/export (async function|const) getWorkspaceUserId\b/);
+  const corps = debut < 0 ? "" : src.slice(debut);
+  const fin = corps.search(/\n\}\)?;?\n/);
   const fn = corps.slice(0, fin < 0 ? undefined : fin);
   const sain = (s) => /role !== "comptable"/.test(s) && !/maybeSingle\(\)/.test(s);
   exige(

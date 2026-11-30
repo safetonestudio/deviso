@@ -1,11 +1,20 @@
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * Retourne l'ID du workspace (owner) pour un utilisateur donné.
  * Si l'utilisateur est membre d'une équipe, retourne l'ID du propriétaire.
  * Sinon retourne l'ID de l'utilisateur lui-même.
+ *
+ * Mémoïsé par `cache()` (29/11/2026) : pendant UN rendu serveur, le gabarit
+ * `(dashboard)/layout.tsx` et la page posaient chacun la même question à la
+ * base. React ne mémoïse que dans l'arbre des Server Components d'une même
+ * requête ; dans une route API, un cron ou un script, l'appel passe tel quel,
+ * sans cache, comme avant.
  */
-export async function getWorkspaceUserId(userId: string): Promise<string> {
+export const getWorkspaceUserId = cache(async function getWorkspaceUserId(
+  userId: string
+): Promise<string> {
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("team_members")
@@ -25,7 +34,7 @@ export async function getWorkspaceUserId(userId: string): Promise<string> {
   // vraie appartenance d'équipe (role != comptable) résout vers le propriétaire.
   const membreEquipe = (data ?? []).find((m) => m.role !== "comptable");
   return membreEquipe?.owner_id ?? userId;
-}
+});
 
 /**
  * Retourne true si l'utilisateur est un membre d'équipe (pas le owner).
