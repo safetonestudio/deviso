@@ -189,7 +189,7 @@ faire le point avant 6 et au-delà.
   formulaires de création : risque de centime faux sur les demi-centimes, ce qui change un
   montant, donc hors de cette session.
 
-## 5. Avancement (30/11/2026)
+## 5. Avancement (30/11 et 01/12/2026)
 
 Accord de Selim : « lancer les étapes si elles n'introduisent aucun problème ».
 
@@ -197,10 +197,13 @@ Accord de Selim : « lancer les étapes si elles n'introduisent aucun problème 
 |---|---|---|
 | 1. Outillage | **fait** (`tsx` en dépendance, `check:types` en tête de `verify`, `lint` cassé et 3 paquets inutiles retirés) | contre-épreuve de `check:types`, build, contrôles locaux |
 | 2. Formatage unique | **fait** (`lib/format.ts`, 23 copies remplacées) | sorties identiques sur cas limites ; 12 écrans démo identiques au caractère près, ancien code contre nouveau |
-| 3. Statuts uniques | **non fait, décision de Selim** : les copies ne sont pas identiques (« Vu » ou « Consulté » selon l'écran, couleurs différentes partout). Les unifier changerait l'affichage. | |
-| 4. Constantes d'expédition et d'URL | **non fait, volontairement** : `check-emails` repère un envoi au nom de « Deviso » en lisant l'adresse en clair ; une constante le rendrait aveugle (piège déjà documenté dans ce contrôle). Côté URL, 5 lignes seulement sont strictement équivalentes à `appUrl()` ; les autres diffèrent sur des cas limites (`??` / `||`, barre finale, `localhost` pour Super PDP). Gain trop faible pour le risque. | |
+| 3. Statuts uniques | **fait le 01/12** (`lib/statuts.ts`, 7 écrans et l'export CSV). Selim a délégué le choix : « Consulté » partout, un ton par statut (Brouillon gris, Envoyé bleu, Consulté orange, Signé/Payée vert, Refusé/Annulée rouge), soit le code déjà décrit par le guide de prise en main. Changement d'affichage voulu. | contrôles locaux, build ; traversée démo : tableau de bord, listes, fiches, clients, équipe, statistiques, au bureau et à 375 px (aucun débordement) |
+| 4. Constantes d'expédition et d'URL | **fait le 01/12, en version sûre** : `lib/expediteur.ts` (15 envois) ; `check-emails` reconnaît la constante ET lit désormais les fichiers qui envoient par `envoyerCourriel` (les envois de devis, de factures et les relances lui échappaient) ; `appUrl()` sur les 7 lignes strictement équivalentes, les variantes restent. | expéditeur et `appUrl()` identiques à l'ancien sur tous les cas ; contre-épreuves de `check-emails` sur send-reminder et send-email |
 | 5. Espace mémoïsé | **fait** (`cache()` sur `getWorkspaceUserId`, `check-cabinet` adapté) | trace : 1 lecture par page au lieu de 2 ; 7 pages × titulaire/membre identiques ; `test:roles` 50/50 en local |
 
-Constat annexe : `check:comptable` échoue sur 3 points **déjà sur `main`** (téléchargement : document lié et profil d'espace ; motif d'exonération du PDF), indépendants de ces étapes.
+Le 01/12 :
 
-Non vérifié : les tests de `verify` qui visent la production (ils ne prouvent qu'après mise en ligne), les pages cabinet (compte cabinet non ouvert), les courriels en vraie boîte (montants formatés par la même fonction, vérifiée à l'identique), rendu téléphone.
+- `check:comptable` : les 3 échecs venaient du contrôle, resté sur l'ancien emplacement du code (`lib/facture-rendu.ts`, `lib/facture-contenu.ts`). Les mêmes garanties sont exigées au bon endroit ; contre-épreuves faites.
+- Espace cabinet traversé avec un compte cabinet de démonstration : 10 pages, local contre production, 8 identiques. Les 2 écarts tiennent au fuseau horaire du serveur (UTC en production). Le journal est corrigé (`dateHeure`, heure de Paris).
+- **Reste ouvert** : le mois de l'accueil cabinet (« CA HT cumulé en … ») et le chiffre qui l'accompagne sont calculés à l'heure du serveur. Ils sont cohérents entre eux, mais affichent le mois précédent entre minuit et 1 h (2 h en été). Corriger le calcul touche à la logique comptable, hors de cette optimisation.
+- Courriels : aucun envoi réel (il arriverait dans une vraie boîte). Expéditeur et adresse du site sont prouvés identiques ; les montants passent par `euros()`, déjà prouvée identique.
