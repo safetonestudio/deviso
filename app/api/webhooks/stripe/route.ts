@@ -13,6 +13,7 @@ import {
   essaiTermineSansPaiement,
   formuleEssayee,
 } from "@/lib/fin-essai";
+import { EXPEDITEUR_DEVISO } from "@/lib/expediteur";
 
 /**
  * Un profil marqué « essai terminé » ne doit pas voir cet état effacé par la
@@ -186,7 +187,7 @@ export async function POST(req: NextRequest) {
       if (!prof.email || prof.is_demo) continue;
       const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://getdeviso.fr";
       const envoi = await envoyerCourriel(prof.id, {
-        from: "Deviso <noreply@getdeviso.fr>",
+        from: EXPEDITEUR_DEVISO,
         to: prof.email,
         replyTo: "support@getdeviso.fr",
         subject: OBJET_ESSAI_TERMINE,
@@ -436,7 +437,7 @@ export async function POST(req: NextRequest) {
       // l'adresse passait jusqu'ici, et la garde ne tenait que par le test
       // `is_demo` juste au-dessus.
       const rappel = await envoyerCourriel(prof.id, {
-        from: "Deviso <noreply@getdeviso.fr>",
+        from: EXPEDITEUR_DEVISO,
         to: prof.email,
         subject:
           "Ton essai Deviso se termine dans 3 jours \u00b7 ajoute une carte pour continuer",

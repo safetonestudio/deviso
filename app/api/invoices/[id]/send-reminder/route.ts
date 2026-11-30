@@ -5,6 +5,7 @@ import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { euros } from "@/lib/format";
+import { expediteur } from "@/lib/expediteur";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -125,7 +126,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     // Recevoir la relance de « Deviso », une société qu'il ne connaît pas,
     // ressemble à une tentative d'hameçonnage et abîme la crédibilité de
     // l'émetteur. Le nom commercial doit être le même partout.
-    from: `${senderName} <noreply@getdeviso.fr>`,
+    from: expediteur(senderName),
     ...(senderProfile?.email ? { replyTo: senderProfile.email } : {}),
     to: invoice.client_email,
     subject: `${urgency} · Facture ${invoice.invoice_number} · ${amount}`,

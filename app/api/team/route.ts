@@ -6,6 +6,8 @@ import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire, ROLE_COMPTABLE } from "@/lib/droits";
 import { envoyerCourriel } from "@/lib/resend";
 import { inviteEmailHtml } from "@/lib/emails/invite";
+import { EXPEDITEUR_DEVISO } from "@/lib/expediteur";
+import { appUrl } from "@/lib/public-url";
 
 // GET /api/team, liste les membres de l'équipe du workspace
 // Pour un membre invité, retourne les membres de l'owner (pas le sien propre).
@@ -136,7 +138,7 @@ export async function POST(req: NextRequest) {
 
   if (!inviteToken) return NextResponse.json({ error: "Erreur lors de la création de l'invitation" }, { status: 500 });
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://getdeviso.fr";
+  const baseUrl = appUrl();
   const inviteUrl = `${baseUrl}/join/${inviteToken}`;
 
   // Les comptes de démonstration utilisent un domaine fictif : tenter de leur
@@ -152,7 +154,7 @@ export async function POST(req: NextRequest) {
   // ces comptes, voir lib/resend.ts.
   if (!estFictif) {
     await envoyerCourriel(user.id, {
-      from: "Deviso <noreply@getdeviso.fr>",
+      from: EXPEDITEUR_DEVISO,
       to: email,
       subject: `${profile?.company_name || profile?.full_name || "Quelqu'un"} t'invite sur Deviso`,
       html: inviteEmailHtml(profile?.full_name ?? "", profile?.company_name ?? "", inviteUrl),

@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { resend } from "@/lib/resend";
 import { decider, type Alerte, type Pannes, type Resultat } from "./decision";
+import { EXPEDITEUR_DEVISO } from "../expediteur";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -79,7 +80,7 @@ export async function appliquerVeille(
   await Sentry.flush(3000).catch(() => false);
 
   const { error: eEnvoi } = await resend.emails.send({
-    from: "Deviso <noreply@getdeviso.fr>",
+    from: EXPEDITEUR_DEVISO,
     to: process.env.VEILLE_ALERTE_EMAIL || "support@getdeviso.fr",
     subject: alerte.sujet,
     html: alerte.html,

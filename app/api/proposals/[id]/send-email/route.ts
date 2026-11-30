@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
 import { envoyerCourriel } from "@/lib/resend";
+import { expediteur } from "@/lib/expediteur";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { echapperHtml, echapperUrl } from "@/lib/emails/html";
 import { publicBaseUrl, proposalShareUrl } from "@/lib/public-url";
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   // Le nom commercial de l'émetteur s'affiche dans le champ « De », l'adresse
   // technique reste la nôtre. C'est ce que voit le client, et ça suffit.
   const displayName = profileData?.company_name || "Votre prestataire";
-  const fromAddress = `${displayName.replace(/[<>\r\n"]/g, " ").trim() || "Deviso"} <noreply@getdeviso.fr>`;
+  const fromAddress = expediteur(displayName.replace(/[<>\r\n"]/g, " ").trim() || "Deviso");
   const senderName = displayName;
 
   const html = `

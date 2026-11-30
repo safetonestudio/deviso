@@ -4,6 +4,7 @@ import { createHash } from "crypto";
 import { publicBaseUrl } from "@/lib/public-url";
 import { notifierProprietaire } from "@/lib/notifications";
 import { echapperHtml } from "@/lib/emails/html";
+import { EXPEDITEUR_DEVISO } from "@/lib/expediteur";
 
 /**
  * Piste d'audit e-signature : hash SHA-256 du contenu du devis figé au
@@ -192,7 +193,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const qui = echapperHtml(signerName || proposal.client_name || "Votre client");
         const titre = echapperHtml(proposal.title || "");
         await resend.emails.send({
-          from: "Deviso <noreply@getdeviso.fr>",
+          from: EXPEDITEUR_DEVISO,
           to: profile.email,
           subject: `Devis signé : ${proposal.title || "votre devis"}`,
           html: `<p>Bonjour,</p><p><strong>${qui}</strong> vient de signer votre devis <em>${titre}</em>.</p><p>Connectez-vous à <a href="https://getdeviso.fr/dashboard">votre espace Deviso</a> pour créer la facture.</p><p>L'équipe Deviso</p>`,
@@ -237,7 +238,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const { resend } = await import("@/lib/resend");
         const titre = echapperHtml(proposal.title || "");
         await resend.emails.send({
-          from: "Deviso <noreply@getdeviso.fr>",
+          from: EXPEDITEUR_DEVISO,
           to: profile.email,
           subject: `Devis refusé : ${proposal.title || "votre devis"}`,
           html: `<p>Bonjour,</p><p>Votre devis <em>${titre}</em> a été refusé par le client.</p><p>Connectez-vous à <a href="https://getdeviso.fr/dashboard">votre espace Deviso</a> pour en savoir plus.</p><p>L'équipe Deviso</p>`,

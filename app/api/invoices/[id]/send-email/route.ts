@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { generateFacturXPdf, facturxFilename } from "@/lib/facturx";
 import { documentLie } from "@/lib/document-lie";
 import { envoyerCourriel } from "@/lib/resend";
+import { expediteur } from "@/lib/expediteur";
 import type { Invoice } from "@/types";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
@@ -156,7 +157,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 </body>
 </html>`;
 
-  const invoiceFrom = `${invoiceDisplayName} <noreply@getdeviso.fr>`;
+  const invoiceFrom = expediteur(invoiceDisplayName);
 
   const { error: emailError } = await envoyerCourriel(user.id, {
     from: invoiceFrom,

@@ -5,6 +5,8 @@ import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire, ROLE_COMPTABLE, PLANS_ACCES_COMPTABLE } from "@/lib/droits";
 import { envoyerCourriel } from "@/lib/resend";
 import { inviteEmailHtml } from "@/lib/emails/invite";
+import { EXPEDITEUR_DEVISO } from "@/lib/expediteur";
+import { appUrl } from "@/lib/public-url";
 
 /**
  * Acces expert-comptable dedie.
@@ -102,7 +104,7 @@ export async function POST(req: NextRequest) {
 
   if (existant && existant.status === "active") {
     return NextResponse.json(
-      { error: "COMPTABLE_DEJA_ACTIF", message: "Un expert-comptable a deja acces. Retirez-le avant d'en inviter un autre." },
+      { error: "COMPTABLE_DEJA_ACTIF", message: "Un expert-comptable a déjà accès. Retirez-le avant d'en inviter un autre." },
       { status: 409 },
     );
   }
@@ -132,7 +134,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Erreur lors de la creation de l'invitation" }, { status: 500 });
   }
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://getdeviso.fr";
+  const baseUrl = appUrl();
   const inviteUrl = `${baseUrl}/join/${inviteToken}`;
 
   // Meme garde que l'invitation de membre : ne jamais ecrire reellement a un
@@ -141,7 +143,7 @@ export async function POST(req: NextRequest) {
   const estFictif = email.toLowerCase().endsWith("@deviso.internal");
   if (!estFictif) {
     await envoyerCourriel(user.id, {
-      from: "Deviso <noreply@getdeviso.fr>",
+      from: EXPEDITEUR_DEVISO,
       to: email,
       subject: `${profile?.company_name || profile?.full_name || "Quelqu'un"} vous invite comme expert-comptable sur Deviso`,
       html: inviteEmailHtml(profile?.full_name ?? "", profile?.company_name ?? "", inviteUrl),

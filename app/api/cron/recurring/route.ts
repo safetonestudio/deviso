@@ -8,6 +8,7 @@ import { cronAutorise } from "@/lib/cron-auth";
 import { numeroDocument } from "@/lib/numerotation";
 import { resoudreCategorieModele } from "@/lib/nature-operation";
 import { canName } from "@/lib/plans";
+import { expediteur } from "@/lib/expediteur";
 
 // Vercel cron, déclenché quotidiennement à 7h
 // Génère les factures récurrentes dont la date de facturation est arrivée
@@ -262,7 +263,7 @@ export async function GET(req: NextRequest) {
           // Recevoir la relance de « Deviso », une société qu'il ne connaît pas,
           // ressemble à une tentative d'hameçonnage et abîme la crédibilité de
           // l'émetteur. Le nom commercial doit être le même partout.
-          from: `${profile?.company_name || profile?.full_name || "Deviso"} <noreply@getdeviso.fr>`,
+          from: expediteur(profile?.company_name || profile?.full_name || "Deviso"),
           // Reply-To vers l'émetteur : sans lui, la réponse du client se perd.
           ...(profile?.email ? { replyTo: profile.email } : {}),
           to: rec.client_email,

@@ -25,7 +25,11 @@ import { globSync } from "node:fs";
 // partent chez le client, la règle les suit.
 const GABARITS_HORS_ROUTE = ["lib/relances.ts"];
 const fichiers = [...globSync("app/api/**/*.ts"), ...GABARITS_HORS_ROUTE];
-const envoie = (f, src) => src.includes("resend.emails.send") || GABARITS_HORS_ROUTE.includes(f.replace(/\\/g, "/"));
+// `envoyerCourriel` (lib/resend.ts) compte aussi : jusqu'au 01/12/2026 seul
+// `resend.emails.send` l'était, et les relances, envois de devis et de factures,
+// qui passent tous par envoyerCourriel, échappaient au contrôle.
+const envoie = (f, src) =>
+  src.includes("resend.emails.send") || src.includes("envoyerCourriel(") || GABARITS_HORS_ROUTE.includes(f.replace(/\\/g, "/"));
 let echecs = 0;
 
 // ── 1. Expéditeur ────────────────────────────────────────────────────────────
@@ -43,6 +47,12 @@ const NOM_DEVISO_LEGITIME = [
   // une variable (`fromAddress`) que ce contrôle ne suivait pas. La variable
   // a disparu, le contrôle voit enfin le fichier, et l'exemption est écrite.
   "app/api/public/proposals/[token]/route.ts",
+  // Vus depuis que envoyerCourriel compte (01/12/2026) ; destinataire = un
+  // utilisateur de Deviso, jamais le client d'un prestataire :
+  "app/api/cron/pointage-paiements/route.ts", // le titulaire : « ces factures sont-elles payées ? »
+  "app/api/cron/resume-cabinet/route.ts", // le cabinet comptable : son résumé
+  "app/api/team/comptable/route.ts", // l'expert-comptable invité dans l'espace
+  "app/api/webhooks/stripe/route.ts", // l'abonné : son abonnement Deviso
 ];
 
 for (const f of fichiers) {
@@ -51,7 +61,9 @@ for (const f of fichiers) {
   const chemin = f.replace(/\\/g, "/");
   if (NOM_DEVISO_LEGITIME.some((l) => chemin.endsWith(l))) continue;
 
-  if (/from:\s*"Deviso </.test(src)) {
+  // L'adresse en clair, OU la constante partagée de lib/expediteur.ts : le
+  // regroupement de l'adresse ne doit pas rendre ce contrôle aveugle.
+  if (/from:\s*("Deviso <|EXPEDITEUR_DEVISO\b)/.test(src)) {
     console.error(
       `✗ ${chemin}, envoi au nom de « Deviso » : le client doit reconnaître son prestataire`
     );

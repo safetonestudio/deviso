@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { synchroniserSieges } from "@/lib/stripe-seats";
 import { invitationDemoRefusee } from "@/lib/garde-demo";
+import { appUrl } from "@/lib/public-url";
 
 type Params = { params: Promise<{ token: string }> };
 
@@ -12,7 +13,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://getdeviso.fr";
+  const baseUrl = appUrl();
 
   if (authError || !user) {
     return NextResponse.redirect(`${baseUrl}/login?next=/join/${token}`);

@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { stripe, PLANS } from "@/lib/stripe";
 import { BETA, BETA_OUVERTE, STATUT_BETA } from "@/lib/beta";
 import { creeApresOuverture } from "@/lib/beta-acces";
+import { appUrl } from "@/lib/public-url";
 
 /** Souscription anticipée d'un testeur : ouverte ce nombre de jours avant la fin de sa bêta. */
 const JOURS_SOUSCRIPTION_ANTICIPEE = 28;
@@ -393,7 +394,7 @@ export async function POST(req: NextRequest) {
       .eq("id", user.id);
   }
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://getdeviso.fr";
+  const baseUrl = appUrl();
 
   // L'essai de 14 jours n'est accordé qu'UNE fois par client Stripe.
   //

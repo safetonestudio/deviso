@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { stripe } from "@/lib/stripe";
 import { MESSAGE_DEMO } from "@/lib/stripe-guard";
+import { appUrl } from "@/lib/public-url";
 
 export async function POST() {
   try {
@@ -58,7 +59,7 @@ export async function POST() {
       );
     }
 
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://getdeviso.fr";
+    const baseUrl = appUrl();
     const session = await stripe.billingPortal.sessions.create({
       customer: customerId,
       return_url: `${baseUrl}/billing`,

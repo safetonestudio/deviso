@@ -2,6 +2,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import { publicBaseUrl, proposalShareUrl } from "@/lib/public-url";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { euros } from "@/lib/format";
+import { expediteur } from "./expediteur";
 
 /**
  * Relances automatiques aux clients (devis et factures) : CE QUI PARTIRAIT.
@@ -132,7 +133,7 @@ export async function relancesDues(
         // Recevoir la relance de « Deviso », une société qu'il ne connaît pas,
         // ressemble à une tentative d'hameçonnage et abîme la crédibilité de
         // l'émetteur. Le nom commercial doit être le même partout.
-        from: `${senderName} <noreply@getdeviso.fr>`,
+        from: expediteur(senderName),
         // Reply-To vers l'émetteur : sans lui, la réponse du client se perd.
         ...(profile?.email ? { replyTo: profile.email } : {}),
         to: invoice.client_email,
@@ -183,7 +184,7 @@ export async function relancesDues(
       reminderNum,
       message: {
         // Même expéditeur et même Reply-To que pour les factures.
-        from: `${senderName} <noreply@getdeviso.fr>`,
+        from: expediteur(senderName),
         ...(profile?.email ? { replyTo: profile.email } : {}),
         to: proposal.client_email,
         subject: `${urgency} · ${proposal.title} · ${amount}`,

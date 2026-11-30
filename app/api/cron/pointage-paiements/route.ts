@@ -4,6 +4,8 @@ import { cronAutorise } from "@/lib/cron-auth";
 import { envoyerCourriel } from "@/lib/resend";
 import { adresseDeTest } from "@/lib/cabinet-resume";
 import { construirePointage, pointagesDus, type FactureAPointer } from "@/lib/pointage-paiement";
+import { EXPEDITEUR_DEVISO } from "@/lib/expediteur";
+import { appUrl } from "@/lib/public-url";
 
 // Cron quotidien (9 h) : demande au titulaire si ses factures échues ont été
 // payées. Règles dans `lib/pointage-paiement.ts`. Un seul courriel par
@@ -26,7 +28,7 @@ export async function GET(req: NextRequest) {
 
   const admin = createAdminClient();
   const maintenant = new Date();
-  const base = (process.env.NEXT_PUBLIC_APP_URL || "https://getdeviso.fr").replace(/\/$/, "");
+  const base = appUrl().replace(/\/$/, "");
 
   const { erreur, parTitulaire } = await pointagesDus(admin, maintenant, { seulement });
   if (erreur) {
@@ -74,7 +76,7 @@ export async function GET(req: NextRequest) {
 
     const { sujet, html, texte } = construirePointage(posees, { prenom: p.full_name, base, maintenant });
     const { error: e } = await envoyerCourriel(titulaire, {
-      from: "Deviso <noreply@getdeviso.fr>",
+      from: EXPEDITEUR_DEVISO,
       replyTo: "support@getdeviso.fr",
       to: destinataire as string,
       subject: sujet,

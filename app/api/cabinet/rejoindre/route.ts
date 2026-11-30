@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
 
   if (existant && existant.status === "active" && existant.member_id && existant.member_id !== invit.cabinet_id) {
     return NextResponse.json(
-      { error: "COMPTABLE_DEJA_ACTIF", message: "Un cabinet a deja acces a votre dossier. Detachez-le avant d'en rattacher un autre." },
+      { error: "COMPTABLE_DEJA_ACTIF", message: "Un cabinet a déjà accès à votre dossier. Détachez-le avant d'en rattacher un autre." },
       { status: 409 },
     );
   }

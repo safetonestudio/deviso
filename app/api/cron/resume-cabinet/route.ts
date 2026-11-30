@@ -5,6 +5,7 @@ import { ROLE_COMPTABLE } from "@/lib/droits";
 import { construireResume, adresseDeTest } from "@/lib/cabinet-resume";
 import { envoyerCourriel } from "@/lib/resend";
 import { resumeDu, rythmeEnClair, estFrequence, estJour } from "@/lib/cabinet-resume-frequence";
+import { EXPEDITEUR_DEVISO } from "@/lib/expediteur";
 
 export const maxDuration = 60;
 
@@ -61,7 +62,7 @@ export async function GET(req: Request) {
         continue;
       }
       const { error: e } = await envoyerCourriel(cabinetId, {
-        from: "Deviso <noreply@getdeviso.fr>",
+        from: EXPEDITEUR_DEVISO,
         replyTo: "support@getdeviso.fr",
         to: p.email as string,
         subject: resume.sujet,
