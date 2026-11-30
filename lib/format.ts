@@ -40,6 +40,15 @@ export function dateCourte(d: string): string {
   return new Date(d).toLocaleDateString("fr-FR", { timeZone: PARIS });
 }
 
+/**
+ * « 01/12/2026 00:27 », heure de Paris. Le serveur en production tourne en
+ * UTC : sans fuseau, un horodatage s'affichait avec une heure de retard (deux
+ * en été), et la veille entre minuit et une heure.
+ */
+export function dateHeure(d: string): string {
+  return new Date(d).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: PARIS });
+}
+
 /** « 29 nov. 2026 », heure de Paris. */
 export function dateMoisCourt(d: string): string {
   return new Date(d).toLocaleDateString("fr-FR", {

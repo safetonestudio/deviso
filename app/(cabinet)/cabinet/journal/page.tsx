@@ -4,12 +4,13 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dossiersDuCabinet } from "@/lib/cabinet-acces";
 import { lireJournal, LIBELLE_ACTION } from "@/lib/cabinet-journal";
+import { dateHeure } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Journal des accès" };
 export const dynamic = "force-dynamic";
 
-const horodatage = (iso: string) =>
-  new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+// Heure de Paris : le serveur de production tourne en UTC.
+const horodatage = dateHeure;
 
 export default async function JournalCabinet() {
   const supabase = await createClient();
