@@ -174,12 +174,20 @@ console.log("");
 console.log("── Le même document, quatre rendus ────────────────────────────");
 console.log("");
 
+// Une route qui délègue sa lecture à lib/facture-rendu.ts (donneesRenduFacture)
+// est contrôlée avec ce module : c'est lui qui lit le profil de l'espace et le
+// document lié, pour le PDF téléchargé comme pour la feuille affichée.
+const avecRendu = (src) =>
+  /donneesRenduFacture\(/.test(src) && /from "@\/lib\/facture-rendu"/.test(src)
+    ? src + "\n" + lire("lib/facture-rendu.ts")
+    : src;
+
 // ── 6. Document lié : numéro ET date, sur tous les chemins ──────────────────
 for (const f of [
   "app/api/invoices/[id]/download/route.ts",
   "app/api/invoices/[id]/send-email/route.ts",
 ]) {
-  const src = lire(f);
+  const src = avecRendu(lire(f));
   exige(
     `${f.split("/").at(-2)}, référence au document lié résolue par la règle partagée`,
     /documentLie\(/.test(src) && /lie\.numero, lie\.date/.test(src),
@@ -208,11 +216,22 @@ for (const f of [
 // ── 8. Le motif d'exonération de TVA ────────────────────────────────────────
 {
   const franchiseDeduite = (src) => /tva_rate === 0/.test(src) && /293 B/.test(src);
-  for (const f of ["lib/invoice-xml.ts", "lib/invoice-pdf.tsx"]) {
+  // Le texte du PDF est composé dans lib/facture-contenu.ts (contenuFacture),
+  // que lib/invoice-pdf.tsx ne fait que mettre en page : ce dernier ne doit
+  // pas, lui non plus, déduire la franchise du taux.
+  for (const f of ["lib/invoice-xml.ts", "lib/facture-contenu.ts"]) {
     const src = lire(f);
     exige(
       `${f}, le motif d'exonération vient de la règle partagée`,
       /motifExoneration/.test(src) && !franchiseDeduite(src),
+      "« taux à zéro » valait « franchise en base, art. 293 B » : une livraison intracommunautaire déclarait par écrit un régime qui n'est pas celui du vendeur",
+    );
+  }
+  {
+    const src = lire("lib/invoice-pdf.tsx");
+    exige(
+      "lib/invoice-pdf.tsx, mentions prises dans contenuFacture, sans franchise déduite du taux",
+      /contenuFacture/.test(src) && !franchiseDeduite(src),
       "« taux à zéro » valait « franchise en base, art. 293 B » : une livraison intracommunautaire déclarait par écrit un régime qui n'est pas celui du vendeur",
     );
   }
@@ -255,7 +274,7 @@ for (const f of [
   "app/api/proposals/[id]/remind/route.ts",
   "app/api/export/fec/route.ts",
 ]) {
-  const src = lire(f);
+  const src = avecRendu(lire(f));
   exige(
     `${f.replace("app/api/", "")}, profil lu sur l'espace, pas sur la personne`,
     /getWorkspaceProfile/.test(src) && !/from\("profiles"\)[\s\S]{0,200}?eq\("id", user\.id\)/.test(src),
