@@ -18,7 +18,7 @@ Branche : `claude/revue-code-239757`. Test ajouté : `npm run test:revue-2026-11
 | # | Gravité | Où | Scénario | Statut |
 |---|---|---|---|---|
 | C1 | Critique | `lib/resend.ts`, `app/api/team/route.ts`, `team/invite-signup`, `team/accept`, `cabinet/rejoindre` | Un visiteur ouvre la démo (sans compte), invite une adresse, reçoit le lien d'invitation, s'inscrit avec : il obtient un **vrai compte confirmé**, membre de la démo mais pas « démo » lui-même. Le garde ne regardait que la personne connectée : ce membre envoyait de **vrais courriels depuis getdeviso.fr**, à l'adresse de son choix, au nom d'une entreprise inventée, sans limite, et survivait à la purge. Même chemin : contournement de la fermeture des inscriptions de la bêta. Variante : un vrai cabinet rattaché par erreur à une démo. | **Corrigé** : une invitation de démo ne fait entrer que des démos (`invitationDemoRefusee`), l'envoi vérifie l'espace (`estEspaceDemo`), Chorus vérifie l'espace. |
-| C2 | Critique | Base : `accessible_workspace_ids()` et politiques d'écriture | L'expert-comptable, « en lecture seule garantie », pouvait **écrire directement en base** (API Supabase, avec son propre jeton) chez chacun de ses clients : modifier une facture, créer un modèle récurrent que le cron envoie, ajouter au catalogue, consommer un numéro de facture. **Prouvé en production le 29/11** sur des comptes démo (6 échecs du test). 5 comptables actifs en base, dont un vrai cabinet. | **Corrigé, en attente d'application** : migration `20261129_comptable_sans_ecriture_directe.sql`. L'application automatique a été bloquée par le contrôle de sécurité du poste : il faut l'accord de Selim. |
+| C2 | Critique | Base : `accessible_workspace_ids()` et politiques d'écriture | L'expert-comptable, « en lecture seule garantie », pouvait **écrire directement en base** (API Supabase, avec son propre jeton) chez chacun de ses clients : modifier une facture, créer un modèle récurrent que le cron envoie, ajouter au catalogue, consommer un numéro de facture. **Prouvé en production le 29/11** sur des comptes démo (6 échecs du test). 5 comptables actifs en base, dont un vrai cabinet. | **Corrigé et appliqué en production le 30/11** (accord de Selim) : migration `20261129_comptable_sans_ecriture_directe.sql`. |
 | E1 | Élevé | `app/api/cron/recurring` | L'inscription est ouverte côté Supabase. Un compte gratuit, créé en un clic, écrit directement un modèle récurrent avec l'adresse de son choix : le cron émettait chaque mois une facture numérotée envoyée depuis getdeviso.fr. Le cron ne vérifiait pas la formule. | **Corrigé** : le cron n'émet que pour une formule qui inclut les récurrentes. |
 | E2 | Élevé | `app/api/recurring` | Un comptable (lecture seule) créait, modifiait, supprimait les modèles récurrents de son client ; un membre sans le droit « envoyer une facture » créait un modèle qui envoie des factures. | **Corrigé** : règle d'espace commune (comptable exclu), droit `envoyer_facture` exigé. |
 | E3 | Élevé | `app/api/cron/recurring` | Un modèle en pause depuis juillet, réactivé fin novembre, envoyait **une facture par jour** au client jusqu'à rattraper le retard (5 factures numérotées en 5 jours). | **Corrigé** : une seule facture, la suivante dans le futur. |
@@ -83,7 +83,12 @@ Dates calculées en UTC (une facture émise à 0 h 30 le 1er prend le mois préc
 
 **Pas examiné** : `lib/facturx.ts` et le rendu PDF en détail ; `export-quadra`, `achats-export`, `recettes` au-delà d'un survol ; `lib/equipe-solo`, `lib/fin-essai` en profondeur ; la conversion devis vers facture côté serveur ; les pages de l'interface (aucune traversée navigateur, ni téléphone, ni thème) ; la configuration réelle de Supabase Auth (inscription, redirections) et de Vercel (limites de corps).
 
-## 5. Traversée locale du 29/11
+## 5. Mise en production du 30/11
+
+Migration appliquée, code déployé (`5093993`, `check:prod` vert). En production :
+`test:revue-2026-11` **10/10** ; non-régression `test:roles` 50/50, `test:permissions` 27/27, `test:equipe` 27/27, `test:promises` 22/22, `test:crons` 19/19, `test:devis` 11/11, `test:envois` 20/20.
+
+## 6. Traversée locale du 29/11
 
 Serveur de la branche lancé sur le poste (`next start`, même base de production, comptes démo seulement), puis `E2E_BASE_URL=http://localhost:3100 node scripts/e2e/revue-2026-11.mjs` :
 - inscription sur invitation de démo : **403 INVITATION_DEMO** (production actuelle : 409, c'est-à-dire jusqu'à la création de compte) ;
