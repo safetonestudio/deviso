@@ -1,4 +1,5 @@
 import { ventilationTva } from "@/lib/tva";
+import { controlerLignes, totalLigne } from "@/lib/lignes-document";
 import { ligneNegative, nettoyerNature, resoudreCategorie, type LigneNature } from "@/lib/nature-operation";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -91,7 +92,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   // Whitelist des champs modifiables, jamais user_id, invoice_number, etc.
   const ALLOWED = [
-    "status", "title", "client_name", "client_email", "client_company",
+    "status", "client_name", "client_email", "client_company",
     // total_ht / total_ttc ne sont PAS repris du client : ils sont recalculés
     // serveur ci-dessous dès que `items` ou `tva_rate` change (un PATCH pouvait
     // sinon poser « total HT : 5 € » sur trois lignes à 100 €, comme le POST
@@ -119,6 +120,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   // meme regle que la creation). Une valeur envoyee est ignoree ; des lignes
   // envoyees doivent toutes porter leur nature, sans montant negatif.
   delete safeUpdate.operation_category;
+  if ("items" in safeUpdate || "tva_rate" in safeUpdate) {
+    const controle = controlerLignes(safeUpdate.items, safeUpdate.tva_rate);
+    if (!controle.ok) return NextResponse.json({ error: controle.erreur, message: controle.message }, { status: 400 });
+  }
   if ("items" in safeUpdate) {
     const lignesRecues = (Array.isArray(safeUpdate.items) ? safeUpdate.items : []) as (LigneNature & { quantity?: unknown; unit_price?: unknown; total?: unknown })[];
     if (lignesRecues.some(ligneNegative)) {
@@ -160,7 +165,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   // PATCH { items } réécrivait total_ht/total_ttc en base et faisait diverger
   // l'enregistrement Deviso du document légal déjà émis.
   const CHAMPS_CONTENU = new Set([
-    "title", "client_name", "client_email", "client_company", "client_address",
+    "client_name", "client_email", "client_company", "client_address",
     "client_vat_number", "items", "tva_rate", "issue_date", "due_date",
     "payment_terms", "notes", "invoice_type", "deposit_percentage",
     "linked_invoice_id", "operation_category", "payment_on_debit", "type_code",
@@ -209,15 +214,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   // le client : on repart des lignes effectives (celles du PATCH, sinon celles
   // en base) et du taux effectif.
   if ("items" in safeUpdate || "tva_rate" in safeUpdate) {
-    const centimes = (n: unknown) => Math.round((Number(n) || 0) * 100) / 100;
     type Ligne = { quantity?: unknown; unit_price?: unknown; total?: unknown };
     const lignesSrc = (("items" in safeUpdate ? safeUpdate.items : current?.items) || []) as Ligne[];
     const taux = Number("tva_rate" in safeUpdate ? safeUpdate.tva_rate : current?.tva_rate) || 0;
-    const lignes = lignesSrc.map((it) => {
-      const q = Number(it.quantity), pu = Number(it.unit_price);
-      const ligne = Number.isFinite(q) && Number.isFinite(pu) ? q * pu : Number(it.total);
-      return { ...it, total: centimes(ligne) };
-    });
+    const lignes = lignesSrc.map((it) => ({ ...it, total: totalLigne(it) }));
     const v = ventilationTva(lignes, taux);
     safeUpdate.items = lignes;
     safeUpdate.total_ht = v.total_ht;

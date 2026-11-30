@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire, exigerActe } from "@/lib/droits";
+import { ventilationTva } from "@/lib/tva";
+import { controlerLignes, totalLigne } from "@/lib/lignes-document";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -81,8 +83,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     "client_city",
     "client_country",
     "items",
-    "total_ht",
-    "total_ttc",
+    // `total_ht` et `total_ttc` n'y sont plus (01/12/2026) : ils étaient
+    // repris tels quels du navigateur, sans lien avec les lignes. Ils sont
+    // recalculés plus bas dès que les lignes ou le taux changent.
     "tva_rate",
     "description",
     "notes",
@@ -118,6 +121,27 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   if (Object.keys(modifs).length === 0) {
     return NextResponse.json({ error: "Aucun champ modifiable fourni" }, { status: 400 });
+  }
+
+  // Totaux recalculés serveur, comme pour la facture : un devis est signable,
+  // son empreinte de signature porte sur ces montants. Taux et montants
+  // contrôlés (lib/lignes-document.ts).
+  if ("items" in modifs || "tva_rate" in modifs) {
+    const controle = controlerLignes(modifs.items, modifs.tva_rate);
+    if (!controle.ok) return NextResponse.json({ error: controle.erreur, message: controle.message }, { status: 400 });
+    let lignesSrc = modifs.items as unknown;
+    let taux = modifs.tva_rate as unknown;
+    if (lignesSrc === undefined || taux === undefined) {
+      const { data: actuel } = await supabase
+        .from("proposals").select("items, tva_rate").eq("id", id).eq("user_id", workspaceId).maybeSingle();
+      if (lignesSrc === undefined) lignesSrc = actuel?.items;
+      if (taux === undefined) taux = actuel?.tva_rate;
+    }
+    const lignes = (Array.isArray(lignesSrc) ? lignesSrc : []).map((it: Record<string, unknown>) => ({ ...it, total: totalLigne(it) }));
+    const v = ventilationTva(lignes, Number(taux) || 0);
+    if ("items" in modifs) modifs.items = lignes;
+    modifs.total_ht = v.total_ht;
+    modifs.total_ttc = v.total_ttc;
   }
 
   const { data, error } = await supabase

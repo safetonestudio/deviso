@@ -1,4 +1,5 @@
 import { ventilationTva } from "@/lib/tva";
+import { controlerLignes, totalLigne } from "@/lib/lignes-document";
 import { compteSansInvitation } from "@/lib/beta-acces";
 import { estCabinet } from "@/lib/cabinet-acces";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -95,17 +96,16 @@ export async function POST(req: NextRequest) {
   // (`.map` sur undefined) ; et les totaux d'un document signable ne dépendent
   // pas de valeurs envoyées par le client, l'empreinte de signature est
   // calculée sur ces montants stockés.
-  const centimes = (n: unknown) => Math.round((Number(n) || 0) * 100) / 100;
+  const controle = controlerLignes(items, tva_rate ?? 0);
+  if (!controle.ok) return NextResponse.json({ error: controle.erreur, message: controle.message }, { status: 400 });
   const itemsWithIds = ((items || []) as ProposalItem[]).map((item) => {
-    const q = Number(item.quantity), pu = Number(item.unit_price);
-    const ligne = Number.isFinite(q) && Number.isFinite(pu) ? q * pu : Number(item.total);
     // Nature de la ligne gardee seulement si valide (lib/nature-operation.ts).
     const { nature, ...reste } = item;
     return {
       ...reste,
       ...(nature === "goods" || nature === "services" ? { nature } : {}),
       id: item.id || uuidv4(),
-      total: centimes(ligne),
+      total: totalLigne(item),
     };
   });
   const tauxDevis = Number(tva_rate) || 0;

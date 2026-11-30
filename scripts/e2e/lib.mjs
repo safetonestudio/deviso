@@ -269,7 +269,34 @@ export async function linkAsTeamMember(owner, member) {
 
 const resultats = [];
 
+/**
+ * Écarts connus : défauts déjà constatés, consignés avec leur référence dans
+ * docs/qualite/, et qui attendent une décision ou une correction.
+ *
+ * Pourquoi. Une suite qui reste rouge en permanence n'est plus lue, et un
+ * nouveau défaut se noie dans les anciens. Une suite qu'on « verdit » en
+ * retirant les contrôles qui gênent ment. Entre les deux : l'écart connu est
+ * nommé, il ne bloque pas, et il est rappelé à chaque exécution. Tout AUTRE
+ * échec bloque. Et un écart connu qui se met à passer bloque aussi, pour qu'on
+ * le retire de la liste : une liste d'écarts périmée cache les régressions.
+ */
+const connus = new Map();
+export function declarerEcartsConnus(table) {
+  for (const [intitule, reference] of Object.entries(table)) connus.set(intitule, reference);
+}
+
 export function verifier(intitule, condition, detail = "") {
+  if (connus.has(intitule)) {
+    const ref = connus.get(intitule);
+    if (!condition) {
+      resultats.push({ intitule, ok: true, detail, connu: ref });
+      console.log(`CONNU  ${intitule} [${ref}]`);
+    } else {
+      resultats.push({ intitule: `${intitule} : écart connu RÉSOLU, retirez-le de la liste`, ok: false, detail: ref });
+      console.log(`ÉCHEC  ${intitule} : écart connu résolu (${ref}), retirez-le de la liste des écarts connus`);
+    }
+    return;
+  }
   resultats.push({ intitule, ok: Boolean(condition), detail });
   const marque = condition ? "  ok  " : "ÉCHEC ";
   console.log(`${marque} ${intitule}${detail && !condition ? `, ${detail}` : ""}`);
@@ -279,6 +306,11 @@ export function bilan() {
   const echecs = resultats.filter((r) => !r.ok);
   console.log("");
   console.log(`${resultats.length - echecs.length}/${resultats.length} vérifications passées`);
+  const enAttente = resultats.filter((r) => r.connu);
+  if (enAttente.length) {
+    console.log(`${enAttente.length} écart(s) connu(s) en attente :`);
+    for (const r of enAttente) console.log(`  · ${r.intitule} [${r.connu}]`);
+  }
   if (echecs.length) {
     console.log("");
     console.log("Échecs :");

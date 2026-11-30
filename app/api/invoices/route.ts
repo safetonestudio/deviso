@@ -7,6 +7,7 @@ import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { resolveAddress } from "@/lib/address";
 import { numeroDocument } from "@/lib/numerotation";
 import { ventilationTva } from "@/lib/tva";
+import { controlerLignes, totalLigne } from "@/lib/lignes-document";
 
 // GET /api/invoices
 export async function GET() {
@@ -75,7 +76,9 @@ export async function POST(req: NextRequest) {
   // facture pouvait naître « déjà transmise » ou « encaissée ». La route sœur
   // PATCH a sa propre liste blanche ; la création l'avait perdue.
   const CHAMPS_FACTURE = new Set([
-    "title", "notes", "proposal_id",
+    // `title` en a été retiré le 01/12/2026 : la colonne n'existe pas, tout
+    // corps qui le portait finissait en erreur 500.
+    "notes", "proposal_id",
     "client_name", "client_email", "client_company", "client_siren", "client_vat_number", "client_address",
     "client_street", "client_postcode", "client_city", "client_country", "client_directory_address",
     "seller_name", "seller_company", "seller_siren", "seller_tva_number", "seller_address",
@@ -97,6 +100,10 @@ export async function POST(req: NextRequest) {
   // passe par un avoir). Verifie AVANT la numerotation : un refus apres coup
   // laisserait un trou dans la sequence.
   const lignesRecues = (Array.isArray(body.items) ? body.items : []) as ProposalItem[];
+  // Taux hors des taux légaux, montants non finis ou démesurés : refusés avant
+  // la numérotation, comme le reste (lib/lignes-document.ts).
+  const controle = controlerLignes(lignesRecues, body.tva_rate ?? 0);
+  if (!controle.ok) return NextResponse.json({ error: controle.erreur, message: controle.message }, { status: 400 });
   if (lignesRecues.some(ligneNegative)) {
     return NextResponse.json(
       { error: "LIGNE_NEGATIVE", message: "Une ligne ne peut pas porter de montant négatif : pour annuler ou réduire une facture, créez un avoir." },
@@ -182,14 +189,13 @@ export async function POST(req: NextRequest) {
     // deux sont fournis, plutôt que de faire confiance à `item.total` du client
     // (une ligne « 10 × 100 € = 100 € » était acceptable sinon). Repli sur
     // item.total pour un format sans quantité/prix.
-    const q = Number(item.quantity);
-    const pu = Number(item.unit_price);
-    const ligne = Number.isFinite(q) && Number.isFinite(pu) ? q * pu : Number(item.total);
+    // Arrondi EXACT (lib/lignes-document.ts) : `centimes(q * pu)` donnait
+    // 1,00 € pour 0,5 × 2,01 € quand l'écran affichait 1,01 €.
     // Nature gardee seulement si valide (toutes le sont : verifie plus haut).
     return {
       ...nettoyerNature(item),
       id: item.id || uuidv4(),
-      total: centimes(ligne),
+      total: totalLigne(item),
     };
   });
 

@@ -1,4 +1,5 @@
 import { ventilationTva } from "@/lib/tva";
+import { totalLigne } from "@/lib/lignes-document";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateFacturXPdf, facturxFilename } from "@/lib/facturx";
@@ -102,8 +103,8 @@ export async function GET(req: NextRequest) {
     // Totaux arrondis au centime, comme partout ailleurs : sans cela la somme
     // des lignes du PDF ne correspond pas au total imprimé, et le XML embarqué
     // viole BR-CO-10.
-    const centimes = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
-    const lignes = rec.items.map((it) => ({ ...it, total: centimes(it.total) }));
+    // Total de ligne recalculé et arrondi exactement (lib/lignes-document.ts).
+    const lignes = rec.items.map((it) => ({ ...it, total: totalLigne(it) }));
     const vRec = ventilationTva(lignes, rec.tva_rate);
     const total_ht = vRec.total_ht;
     const total_ttc = vRec.total_ttc;
