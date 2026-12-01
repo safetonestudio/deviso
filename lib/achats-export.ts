@@ -113,8 +113,44 @@ function autoliquideesDe(f: { en_invoice: unknown; taux_autoliquidation?: unknow
   return base > 0 ? [{ taux, montant: tvaSurBase(base, taux) }] : [];
 }
 
-/** Cours BCE (unités de `devise` pour 1 euro) au `jour`, ou au dernier jour publié avant. */
+/**
+ * Cours déjà lus, par devise et jour. Un cours BCE publié ne change plus : le
+ * garder évite de redemander la BCE à chaque export (01/12/2026, voir plus bas).
+ * Seuls les jours passés sont gardés, le cours du jour peut encore paraître.
+ */
+const COURS_CONNUS = new Map<string, { taux: number; date: string }>();
+
+/**
+ * Cours BCE (unités de `devise` pour 1 euro) au `jour`, ou au dernier jour publié avant.
+ *
+ * Nouvelles tentatives (01/12/2026). Le cours était demandé une seule fois, en
+ * direct, à chaque export : un incident passager côté BCE (délai dépassé,
+ * erreur 5xx, 429) faisait refuser l'export d'un fichier seul (422, achat
+ * « impossible à convertir »). La traversée test:scenarios l'a montré en
+ * production : le FEC du cabinet passait, le Quadra demandé l'instant d'après
+ * non, pour la même facture. Trois essais espacés ; un 404 (devise que la BCE
+ * ne publie pas) n'est pas retenté, il ne changera pas.
+ */
 export async function coursBce(devise: string, jour: string): Promise<{ taux: number; date: string }> {
+  const cle = `${devise}|${jour}`;
+  const connu = COURS_CONNUS.get(cle);
+  if (connu) return connu;
+  let derniere: unknown;
+  for (let essai = 0; essai < 3; essai++) {
+    if (essai > 0) await new Promise((ok) => setTimeout(ok, 400 * 3 ** (essai - 1)));
+    try {
+      const c = await coursBceUneFois(devise, jour);
+      if (jour < new Date().toISOString().slice(0, 10)) COURS_CONNUS.set(cle, c);
+      return c;
+    } catch (e) {
+      derniere = e;
+      if (e instanceof Error && /ne publie pas|aucun cours/.test(e.message)) throw e;
+    }
+  }
+  throw derniere instanceof Error ? derniere : new Error(String(derniere));
+}
+
+async function coursBceUneFois(devise: string, jour: string): Promise<{ taux: number; date: string }> {
   const fin = new Date(`${jour}T12:00:00Z`);
   const debut = new Date(fin.getTime() - 14 * 24 * 60 * 60 * 1000);
   const url =
