@@ -59,26 +59,30 @@ Relecture indépendante (agent séparé, qui n'a reçu que les promesses) :
 
 Mise en œuvre : un seul fichier, `lib/lignes-document.ts`, porte le total exact d'une ligne et le contrôle des taux et montants. Les quatre routes l'appellent.
 
-### Prêt, en attente de ton accord (écriture en base de production)
+### Décisions du 01/12/2026 et leur mise en œuvre
 
-| Réf | Gravité | Défaut | Correctif |
+Selim : « mets en place le bon fonctionnement que tu juges le meilleur sur tous les aspects, corrige le reste de la manière la plus pertinente ».
+
+| Réf | Gravité | Défaut | Décision et correctif |
 |---|---|---|---|
-| F1 | **Élevé** (conformité, droits) | En contournant l'application, la base laissait faire ce que les routes interdisent :<br>• changer le montant et le **numéro** d'une facture payée ;<br>• remettre une facture payée en brouillon ;<br>• inventer un dépôt Chorus Pro ou un statut de la Plateforme Agréée ;<br>• créer une facture directement « payée » ;<br>• pour un membre sans droit d'envoi : marquer une facture « envoyée » ;<br>• pour un membre : faire quitter « payée » à une facture.<br>Un expert-comptable qui recommande Deviso doit pouvoir compter sur l'inaltérabilité d'une facture émise. | Migration `20261201_factures_integrite_en_base.sql`. C'est un déclencheur qui applique en base **exactement** les règles déjà en place dans les routes, ni plus ni moins. Les écritures du serveur (plateformes, crons, Stripe) ne sont pas concernées. Contre-épreuve en production : les 8 contournements passent aujourd'hui. |
+| F1 | **Élevé** | En contournant l'application, la base laissait faire ce que les routes interdisent :<br>• changer montant et numéro d'une facture payée ;<br>• la remettre en brouillon ;<br>• inventer un dépôt Chorus Pro ou un statut de la Plateforme Agréée ;<br>• créer une facture déjà « payée » ;<br>• pour un membre sans droit : marquer « envoyée ». | **La base ne fait plus confiance à l'application.** Les déclencheurs `invoices_integrite` et `proposals_integrite` (migration `20261201_factures_integrite_en_base.sql`) appliquent les règles quel que soit le chemin. Les écritures du serveur (plateformes, crons, signature publique, Stripe) ne sont pas concernées. |
+| D2 / F10 | **Élevé** | Une facture envoyée restait modifiable et supprimable. Une facture payée se « dégelait » en deux gestes. | **Facture figée dès l'émission** : le contenu ne change plus, elle ne redevient pas brouillon, ne s'annule pas par son statut (sinon elle sortirait du FEC sans contrepartie) et ne se supprime pas. On corrige par un avoir (art. 242 nonies A et 289 du CGI). Appliqué dans la route, à l'écran (la suppression n'est proposée que pour un brouillon) et en base. L'écran ne modifiait de toute façon jamais une facture après sa création : aucun usage n'est perdu. |
+| F14 | Moyen | Un devis signé restait modifiable, ce qui invalidait l'empreinte de signature. | **Devis signé figé** : ni le contenu ni le statut ne changent. Seule la signature du client le rend « signé ». La piste de signature, l'approbation, le lien public et la date de lecture sont écrits par le serveur seul. |
+| D3 | Élevé | Taux de ligne différent du taux de la facture : la TVA était calculée au taux de la ligne mais déclarée au taux de la facture, dans le Factur-X comme sur le PDF. | Le Factur-X et le PDF déclarent le **taux effectif** de chaque groupe de lignes. |
+| F3 | **Élevé** | Une ligne à 0 % dans une facture à plusieurs taux produisait un Factur-X rejeté (catégorie « S » à taux nul, sans motif). | Le groupe à 0 % reçoit la catégorie et la mention que `lib/exoneration.ts` donne à une facture entière à 0 % (franchise, autoliquidation, export, ou « TVA non applicable » à préciser). Aucune qualification fiscale n'est inventée. Le PDF imprime la mention de la part exonérée. |
+| F7 | Faible | Une trentaine de routes répondaient « erreur 500 » à un corps illisible. | Lecture du corps sans exception (`lib/corps-requete.ts`) : réponse 400. Titre de devis exigé avant la numérotation. Mise à jour de profil vide refusée. |
+| F8 | Faible | « Succès » annoncé sans rien supprimer, ou 500 sur la ressource d'autrui. | Réponse 404 quand rien n'a été modifié ou supprimé (catalogue, modèles, équipe, devis). |
+| F9 | – | `/api/demo/end` répond 200 sans session. | **Faux positif** : voulu, la fin de démo est idempotente (elle part aussi après la purge). |
 
-### À décider
+Les tests portent désormais ces règles. Leurs listes d'écarts connus sont **vides** : tout échec est nouveau.
 
-| Réf | Gravité | Question |
-|---|---|---|
-| F3 | **Élevé** (Factur-X) | Une facture qui mélange une ligne à 20 % et une ligne à 0 % produit un Factur-X que la norme rejette. La ligne à 0 % est déclarée « taxée normalement » (S), sans motif d'exonération (BR-S-05, BR-E-10). La correction demande de choisir la catégorie et la mention de la ligne à 0 % (exonérée, débours, hors champ…) : c'est une décision fiscale. Constaté sur 673 des 4 000 factures tirées. |
-| D3 | Élevé (déjà connu) | Taux de ligne différent du taux de la facture : la TVA est calculée au taux de la ligne mais déclarée au taux de la facture. Désormais mesuré : 696 des 4 000 factures tirées. |
-| F14 | Moyen | Un devis **signé** reste modifiable (lignes et totaux), ce qui invalide son empreinte de signature. Recommandation : refuser toute modification de contenu d'un devis signé, comme pour une facture figée. |
-| F10 | Moyen (complète D2) | Dans l'application même, une facture payée se « dégèle » en deux gestes : la repasser « envoyée », puis modifier son contenu. La protection « facture payée » ne tient donc que si D2 est tranché. |
+### Reste ouvert
 
-### Faibles, listés (ne fuient rien, mais ne sont pas du béton)
-
-- **F7.** Une vingtaine de routes répondent « erreur 500 » à un corps illisible (JSON cassé, `null`) au lieu de « requête invalide ». La création d'un devis sans titre renvoie le message brut de la base.
-- **F8.** Supprimer l'article, le modèle ou le membre d'équipe d'un autre compte répond « succès » sans rien supprimer. Le modifier répond « erreur 500 » au lieu de « introuvable ». Le contrôle d'intégrité de la matrice vérifie que rien n'a bougé.
-- **F9.** `/api/demo/end` répond 200 à un visiteur anonyme, sans effet.
+- **Numérotation à la création.** Le numéro est attribué dès le brouillon, et supprimer un brouillon laisse donc un trou dans la séquence. La solution propre est de numéroter à l'émission. C'est un changement de fond (écran, avoirs, acomptes), à mener dans une session dédiée.
+- **Audit de novembre**, non couverts par cette revue :
+  - D4 : ordre des événements Stripe et double abonnement ;
+  - D5 : IA sans quota ni garde démo ;
+  - D6 : bibliothèque OpenAI vulnérable (v4 → v7).
 
 ### Ce qui tient
 
@@ -104,5 +108,4 @@ Mise en œuvre : un seul fichier, `lib/lignes-document.ts`, porte le total exact
 
 ## 5. Statut
 
-- Code corrigé sur la branche : non déployé à la rédaction.
-- Migration F1 : non appliquée, en attente de l'accord de Selim.
+Voir la section « Mise en production » ci-dessous, complétée au déploiement.

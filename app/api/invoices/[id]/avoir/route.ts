@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
 import { numeroDocument } from "@/lib/numerotation";
@@ -181,7 +182,10 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: strin
     Object.entries(origine as Record<string, unknown>).filter(([k]) => !ecarte.has(k))
   );
 
-  const { data: avoir, error } = await supabase
+  // Insertion par le serveur : la base n'accepte plus de création de facture
+  // par un utilisateur (voir app/api/invoices/route.ts). Titulaire et facture
+  // d'origine sont vérifiés plus haut.
+  const { data: avoir, error } = await createAdminClient()
     .from("invoices")
     .insert({
       ...reprise,

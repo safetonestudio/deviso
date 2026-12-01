@@ -247,7 +247,14 @@ export function generateFacturXml(
   // deux copies auraient divergé, et la divergence portait ici sur une
   // qualification fiscale.
   const exo = motifExoneration(invoice);
-  const isFranchise = exo.categorie === "E" && /293 B/.test(exo.mention);
+  // Régime du vendeur lu au taux EFFECTIF, comme le PDF (lib/facture-contenu.ts) :
+  // une facture « à 0 % » dont toutes les lignes portent 20 % n'est pas une
+  // franchise, et son n° de TVA doit figurer (BR-S-02).
+  const tauxRegime = ventil.multiTaux
+    ? (ventil.groupes.find((g) => g.taux > 0)?.taux ?? 0)
+    : (ventil.groupes[0]?.taux ?? invoice.tva_rate);
+  const exoRegime = Number(tauxRegime) === Number(invoice.tva_rate) ? exo : motifExoneration({ ...invoice, tva_rate: tauxRegime });
+  const isFranchise = exoRegime.categorie === "E" && /293 B/.test(exoRegime.mention);
 
   // Catégorie et taux PAR TAUX EFFECTIF (01/12/2026, D3 et F3). Ils étaient
   // pris au taux de la facture : une facture « à 10 % » dont toutes les lignes

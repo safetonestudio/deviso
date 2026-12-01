@@ -68,7 +68,11 @@ export async function PATCH(req: NextRequest) {
   const updates = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k)));
   // Aucun champ reconnu : rien à écrire, on le dit (F7, une mise à jour vide
   // finissait en erreur 500 « Cannot coerce the result »).
-  if (Object.keys(updates).length === 0) {
+  const CLES_TRAITEES_A_PART = [
+    "address_street", "address_postcode", "address_city", "address_country",
+    "subdomain", "reminder_intervals", "reminder_message",
+  ];
+  if (Object.keys(updates).length === 0 && !CLES_TRAITEES_A_PART.some((k) => k in body)) {
     return NextResponse.json({ error: "Aucun champ modifiable fourni" }, { status: 400 });
   }
   // Mot de passe Chorus Pro : chiffré avant écriture. Vide ou absent = on garde

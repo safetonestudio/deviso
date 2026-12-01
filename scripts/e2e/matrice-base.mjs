@@ -54,7 +54,9 @@ const PERSO = { t: "SIU", m: "", c: "", e: "", a: "" };
 const SERVEUR = { t: "", m: "", c: "", e: "", a: "" };
 const ATTENDU = {
   contacts: ESPACE,
-  invoices: DOCUMENTS,
+  // Création de facture réservée au serveur (migration 20261201) : un appel
+  // direct ne choisit pas son numéro.
+  invoices: { t: "SU", m: "SU", c: "S", e: "", a: "" },
   proposals: DOCUMENTS,
   recurring_invoices: ESPACE,
   service_catalog: ESPACE,

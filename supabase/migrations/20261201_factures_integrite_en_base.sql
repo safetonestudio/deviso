@@ -25,23 +25,28 @@
 -- écritures directes le pouvaient.
 --
 -- FACTURES
+--   0. Création réservée au serveur : la politique d'insertion des
+--      utilisateurs est retirée. Les routes de création et d'avoir insèrent
+--      par le client d'administration, avec le numéro tiré de la séquence ;
+--      un appel direct ne peut plus choisir son numéro.
 --   1. Colonnes du serveur : identité (id, user_id, created_by, created_at),
 --      numéro, état chez les tiers (superpdp_*, chorus_pro_*). Jamais
---      modifiables par l'utilisateur ; à la création : brouillon, sans état
---      chez les tiers, auteur = l'utilisateur connecté.
+--      modifiables par l'utilisateur.
 --   2. Facture figée (émise, transmise ou déposée) : contenu inchangeable, ne
 --      redevient pas brouillon, ne passe pas « annulée » (on annule par un
 --      avoir, sinon elle sortirait du FEC sans contrepartie), ne se supprime pas.
 --   3. Actes : encaisser, quitter « payée », toucher à la date ou au mode de
---      règlement sont au titulaire seul ; passer à « envoyée » exige le droit
+--      règlement sont au titulaire seul ; passer à « envoyée » ou changer le
+--      lien de paiement (repris dans les relances) exige le droit
 --      `envoyer_facture` pour un membre.
 --
 -- DEVIS
 --   1. Colonnes du serveur : identité, lien public, piste de signature
 --      (signed_at, signer_*, signature_hash), approbation, date de lecture.
 --   2. Seule la signature du client (route publique, serveur) rend un devis
---      « signé ». Un devis signé ne quitte plus cet état et son contenu ne
---      change plus : l'empreinte de signature porte sur ce contenu.
+--      « signé ». Un devis signé ne quitte plus cet état, son contenu ne
+--      change plus (l'empreinte de signature porte sur ce contenu) et il ne
+--      se supprime pas.
 --   3. Passer à « envoyé » exige le droit `envoyer_devis` pour un membre.
 
 -- Droit d'un membre sur un acte, lu par le serveur (la lecture de
@@ -149,9 +154,10 @@ BEGIN
        OR NEW.payment_mode IS DISTINCT FROM OLD.payment_mode THEN
       RAISE EXCEPTION 'Facture : encaisser ou annuler est réservé au titulaire' USING ERRCODE = '42501';
     END IF;
-    IF NEW.status = 'sent' AND OLD.status IS DISTINCT FROM 'sent'
+    IF ((NEW.status = 'sent' AND OLD.status IS DISTINCT FROM 'sent')
+        OR (NEW.payment_link_url, NEW.stripe_payment_link_id) IS DISTINCT FROM (OLD.payment_link_url, OLD.stripe_payment_link_id))
        AND NOT public.membre_peut(OLD.user_id, 'envoyer_facture') THEN
-      RAISE EXCEPTION 'Facture : envoyer exige le droit « envoyer une facture »' USING ERRCODE = '42501';
+      RAISE EXCEPTION 'Facture : envoyer ou changer le lien de paiement exige le droit « envoyer une facture »' USING ERRCODE = '42501';
     END IF;
   END IF;
 
@@ -172,7 +178,14 @@ SET search_path TO 'public'
 AS $$
 BEGIN
   IF current_user NOT IN ('authenticated', 'anon') THEN
-    RETURN NEW;
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.status = 'signed' THEN
+      RAISE EXCEPTION 'Devis signé : il ne se supprime pas' USING ERRCODE = '42501';
+    END IF;
+    RETURN OLD;
   END IF;
 
   IF TG_OP = 'INSERT' THEN
@@ -229,5 +242,8 @@ $$;
 
 DROP TRIGGER IF EXISTS proposals_integrite ON public.proposals;
 CREATE TRIGGER proposals_integrite
-  BEFORE INSERT OR UPDATE ON public.proposals
+  BEFORE INSERT OR UPDATE OR DELETE ON public.proposals
   FOR EACH ROW EXECUTE FUNCTION public.proposals_integrite();
+
+-- ── Création de facture réservée au serveur (règle 0) ───────────────────────
+DROP POLICY IF EXISTS workspace_insert ON public.invoices;

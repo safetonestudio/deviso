@@ -185,6 +185,17 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   const refusT = exigerTitulaire(user.id, workspaceId);
   if (refusT) return refusT;
 
+  // Un devis signé est la preuve d'un accord : il ne se supprime pas, sa piste
+  // de signature partirait avec lui (01/12/2026, même règle en base).
+  const { data: etat } = await supabase
+    .from("proposals").select("status").eq("id", id).eq("user_id", workspaceId).maybeSingle();
+  if (etat?.status === "signed") {
+    return NextResponse.json(
+      { error: "DEVIS_SIGNE", message: "Ce devis a été signé par le client : il ne se supprime pas." },
+      { status: 409 }
+    );
+  }
+
   const { data: supprime, error } = await supabase
     .from("proposals")
     .delete()

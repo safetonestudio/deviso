@@ -191,6 +191,12 @@ export async function openSession(label) {
     return openSession(label);
   }
 
+  // Signe de vie (01/12/2026). Sans battement de cœur, la purge supprime un
+  // compte de démonstration inactif au bout de quelques minutes : chaque
+  // lancement de la suite en recréait alors de nouveaux, et la limite de dix
+  // comptes par heure tombait en trois ou quatre exécutions.
+  await call("/api/demo/heartbeat", { method: "POST" }).catch(() => null);
+
   // `cookie` est exposé pour les téléchargements binaires : `call` lit la réponse
   // en texte, ce qui corromprait un PDF.
   // `accessToken` sert aux contrôles qui frappent directement l'API REST de

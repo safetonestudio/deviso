@@ -29,7 +29,12 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     .eq("owner_id", user.id)
     .maybeSingle();
   // Rien à retirer dans cet espace : on le dit, au lieu d'un « succès » (F8).
-  if (!member) return NextResponse.json({ error: "Membre introuvable" }, { status: 404 });
+  if (!member) {
+    // Rejeu d'un retrait déjà fait : on réaligne quand même les sièges (le
+    // rejeu sert précisément à réparer un réalignement manqué), puis on dit 404.
+    await synchroniserSieges(user.id).catch(() => null);
+    return NextResponse.json({ error: "Membre introuvable" }, { status: 404 });
+  }
 
   const { error } = await admin
     .from("team_members")

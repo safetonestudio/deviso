@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { ligneNegative, nettoyerNature, resoudreCategorie } from "@/lib/nature-operation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { v4 as uuidv4 } from "uuid";
 import type { ProposalItem } from "@/types";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
@@ -210,7 +211,12 @@ export async function POST(req: NextRequest) {
   const totalHtCalcule = ventilation.total_ht;
   const totalTtcCalcule = ventilation.total_ttc;
 
-  const { data, error } = await supabase
+  // Insertion par le serveur (01/12/2026) : la base n'accepte plus de création
+  // de facture par un utilisateur (politique workspace_insert retirée), faute de
+  // quoi un appel direct choisissait son numéro hors séquence. L'espace visé
+  // vient de getWorkspaceUserId (jamais un rattachement comptable), le plan et
+  // le moyen de paiement sont vérifiés plus haut.
+  const { data, error } = await createAdminClient()
     .from("invoices")
     .insert({
       ...champsFacture,

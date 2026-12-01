@@ -368,7 +368,8 @@ export default function DevisVue({ proposal, profile, shareUrl, isOwner }: Props
           )}
         </>
       }
-      danger={isOwner ? <ZoneSuppression libelle="Supprimer le devis" onConfirmer={supprimer} enCours={suppression} /> : undefined}
+      // Un devis signé ne se supprime pas (route et base).
+      danger={isOwner && statut !== "signed" ? <ZoneSuppression libelle="Supprimer le devis" onConfirmer={supprimer} enCours={suppression} /> : undefined}
     />
   );
 

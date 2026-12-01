@@ -210,8 +210,11 @@ export function contenuFacture(
   // 5,5 % alors que le taux de la facture vaut 10 % imprimait « 10 % » sur une
   // TVA calculée à 5,5 %. Même règle que le Factur-X (lib/invoice-xml.ts).
   const ventilTaux = ventilationTva(invoice.items, invoice.tva_rate);
+  // Plusieurs taux : la facture est « soumise à TVA » dès qu'un groupe en porte,
+  // même si son taux par défaut vaut 0 (sinon le PDF imprimait seulement la
+  // mention d'exonération sur une TVA réellement facturée).
   const tauxEffectif = ventilTaux.multiTaux
-    ? Number(invoice.tva_rate)
+    ? (ventilTaux.groupes.find((g) => g.taux > 0)?.taux ?? 0)
     : (ventilTaux.groupes[0]?.taux ?? Number(invoice.tva_rate));
   const exo = motifExoneration({ ...invoice, tva_rate: tauxEffectif });
   const exonere = exo.categorie !== "S";

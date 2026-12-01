@@ -348,7 +348,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   // (art. 242 nonies A). La voie légale est l'avoir.
   const { data: facture } = await supabase
     .from("invoices")
-    .select("status, superpdp_invoice_id, chorus_pro_ref")
+    .select("status, superpdp_invoice_id, chorus_pro_ref, chorus_pro_depot_debute_at, superpdp_emission_debutee_at")
     .eq("id", id)
     .eq("user_id", workspaceId)
     .maybeSingle();
@@ -361,6 +361,15 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   // Seul un brouillon se supprime (01/12/2026) : une facture émise porte un
   // numéro de la séquence continue, la supprimer y ferait un trou. Même règle
   // en base (déclencheur invoices_integrite).
+  // Transmission en cours (marque posée il y a moins de dix minutes, durée de
+  // réservation des routes de dépôt) : on ne supprime pas sous leurs pieds.
+  const enCours = (d: string | null | undefined) => Boolean(d) && Date.now() - new Date(d as string).getTime() < 10 * 60 * 1000;
+  if (facture && (enCours(facture.chorus_pro_depot_debute_at) || enCours(facture.superpdp_emission_debutee_at))) {
+    return NextResponse.json(
+      { error: "TRANSMISSION_EN_COURS", message: "Cette facture est en cours de transmission : réessayez dans quelques minutes." },
+      { status: 409 }
+    );
+  }
   if (facture && (facture.status !== "draft" || facture.chorus_pro_ref)) {
     return NextResponse.json(
       { error: "FACTURE_FIGEE", message: "Une facture émise ne se supprime pas. Établissez un avoir." },
