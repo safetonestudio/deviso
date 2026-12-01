@@ -103,6 +103,9 @@ const RPC_ATTENDU = {
   membre_peut: { args: (t) => ({ p_owner: t, p_acte: "envoyer_facture" }), refus: ["a"] },
   writable_workspace_ids: { args: () => ({}), refus: [] },
   formater_seq: { args: null, refus: [] }, // pure, sans accès aux données
+  date_paris: { args: null, refus: [] }, // pure : la date du jour à Paris
+  officialiser_facture: { args: null, refus: ["t", "m", "c", "e", "a"] }, // serveur seul (20261201b)
+  numeroter_facture: { args: null, refus: ["t", "m", "c", "e", "a"] }, // interne au déclencheur
 };
 
 // ── Outils ───────────────────────────────────────────────────────────────────
