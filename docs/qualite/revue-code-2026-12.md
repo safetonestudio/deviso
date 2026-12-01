@@ -117,3 +117,63 @@ Les tests portent désormais ces règles. Leurs listes d'écarts connus sont **v
   - suites existantes sans régression : promesses 22/22, devis 11/11, permissions 27/27, équipe 27/27, envois 20/20, rôles 50/50, catalogue 25/25.
 - **Avoirs : 18/20.** Les 2 échecs viennent du compte de test de la Plateforme Agréée, « Non raccordé » : ce compte n'est plus raccordé au bac à sable. Ils ne viennent pas des correctifs, mais ce n'est pas vérifié plus avant.
 - **Non rejoués** (limite de comptes de démonstration) : `test:crons` et `test:revue-2026-11`.
+
+## 6. Suite du 01/12/2026 : numérotation à l'émission et exports au centime
+
+### Décision de Selim
+
+Le numéro est officialisé à la validation. Un brouillon n'a plus de numéro. La base l'attribue au passage à « envoyée » ou « payée », dans la même transaction que le changement de statut. Une émission ratée ne consomme donc aucun numéro : au passage à blanc, le compteur est bien revenu en arrière avec la transaction. Supprimer un brouillon ne laisse plus de trou.
+
+### Règles associées
+
+- La date d'émission n'est jamais antérieure à une facture déjà numérotée, ni dans le futur. Sinon, on prend la date du jour à Paris et l'échéance est décalée.
+- Le solde et l'avoir viennent après leur document lié.
+- Un encaissement n'est jamais antérieur à l'émission.
+- Une facture annulée n'est jamais remise en circulation.
+- L'envoi par e-mail numérote avant de joindre le PDF. Un brouillon numéroté ne se supprime plus : il s'annule.
+- Les utilisateurs ne peuvent plus tirer de numéro par appel de fonction (RPC).
+- Chorus Pro et l'archive PDF du cabinet sont limités aux factures émises.
+- Le détecteur de trous compte les numéros annulés.
+
+### Mise en œuvre
+
+- **Migrations :** `20261201b` (avant le déploiement, compatible avec l'ancien code) et `20261201c` (après).
+- **Commits :** 90742f4 (numérotation à l'émission) et fbd9f78 (contrat des fonctions de numérotation dans la matrice des droits).
+
+### Nouveau test : propriétés comptables
+
+Le test `scripts/test-proprietes-comptables.ts` (`npm run test:proprietes-comptables`, intégré à `test:beton`) tire 3000 dossiers de ventes, 3000 dossiers d'achats et 3000 conversions de devise. Il fait 284 464 contrôles. Pour les ventes, le FEC et Quadra sont justes au centime. La contre-épreuve exige que chacune des 14 familles de règles détecte une faute fabriquée exprès.
+
+### Défaut trouvé par ce test, corrigé
+
+Une facture d'achat en devise, à plusieurs taux et sans BT-111, avait une TVA par taux convertie qui ne tombait pas sur la TVA totale (429 cas sur 3000). Le fournisseur était crédité d'un centime de plus ou de moins. La TVA par taux est maintenant ramenée au total.
+
+### Relectures indépendantes
+
+Deux relectures ont eu lieu. Défauts trouvés, puis corrigés :
+- compatibilité de la migration avec l'ancien code ;
+- dépôt Chorus d'une facture non émise ;
+- paiement antérieur à l'émission ;
+- facture annulée remise en circulation ;
+- coquille SQL bloquante dans la migration, vue avant son application.
+
+### Résultats en production
+
+| Suite | Résultat |
+|---|---|
+| numérotation | 16/16 |
+| montants serveur | 24/24 |
+| matrice base | 389/389 |
+| matrice routes | 514/514 |
+| nature traversée | 62/62 |
+| promesses | 22/22 |
+| PDF | 9/9 |
+| devis | 11/11 |
+| deux rôles | 50/50 |
+
+### Ce qui reste
+
+- 4 brouillons de comptes réels, numérotés par l'ancien système (2026-033, 2026-084, 2026-105, 2026-139), gardent leur numéro et sont hors de la règle de date.
+- `test:scenarios`, `test:crons` et `test:avoir` n'ont pas été rejoués. Pour les avoirs, les échecs « Non raccordé » sont connus : c'est un réglage de la plateforme.
+- Les numéros de devis sont encore tirés à la création. Aucune obligation légale de continuité ne s'applique aux devis.
+- Les échéances du FEC et les dates de paiement sont calculées en UTC dans `fecDate`. Un écart est possible autour de minuit : point à examiner.
