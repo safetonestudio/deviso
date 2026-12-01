@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { genererCodeCabinet } from "@/lib/cabinet";
 
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Non autorise" }, { status: 401 });
 
-  const body = await req.json().catch(() => ({}));
+  const body = ((await lireCorps(req)) ?? {});
   const libelle =
     typeof body.libelle === "string" && body.libelle.trim()
       ? body.libelle.trim().slice(0, 120)

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import {
@@ -139,8 +140,8 @@ export async function POST(req: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
     }
-
-    const body = await req.json();
+    const body = await lireCorps(req);
+    if (!body) return corpsInvalide();
     const { brief, existingProposal, refinement } = body as {
       brief?: string;
       existingProposal?: GeneratedProposal;

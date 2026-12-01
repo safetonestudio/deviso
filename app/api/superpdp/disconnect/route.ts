@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId, isTeamMember } from "@/lib/workspace";
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
   // limité à Deviso.
   //
   // La fonction refuse d'elle-même de fermer une ligne en cours de portabilité.
-  const corps = await req.json().catch(() => ({}));
+  const corps = ((await lireCorps(req)) ?? {});
   let ligne: { fermee: boolean; message?: string } = { fermee: false };
 
   if (corps?.fermerLigne === true) {

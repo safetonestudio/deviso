@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
@@ -16,8 +17,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
-
-  const { to } = await req.json();
+  const corpsRequete = await lireCorps(req);
+  if (!corpsRequete) return corpsInvalide();
+  const { to } = corpsRequete;
 
   // Le destinataire reste au choix de l'utilisateur, envoyer le devis au
   // comptable plutôt qu'au contact commercial est un usage légitime, mais on

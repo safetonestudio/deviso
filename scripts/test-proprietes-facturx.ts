@@ -28,11 +28,12 @@
  * Usage : npx tsx scripts/test-proprietes-facturx.ts [nombre]   (défaut 4000)
  */
 import { generateFacturXml } from "@/lib/invoice-xml";
+import { contenuFacture } from "@/lib/facture-contenu";
 import { ventilationTva } from "@/lib/tva";
 import { produitArrondi, tvaSurBase } from "@/lib/montants";
 import type { Invoice } from "@/types";
 
-const N = Number(process.argv[2]) || 4000;
+const N = Number(process.argv[2]) || 6000;
 
 // Générateur pseudo-aléatoire déterministe (mulberry32).
 let graine = 20261201;
@@ -59,6 +60,8 @@ const SCENARIOS: Scenario[] = [
   { nom: "un taux de ligne différent du taux de facture", faire: () => { const t = choix([20, 10]); const l = choix([5.5, 2.1, 8.5]); return { tva_rate: t, items: Array.from({ length: 1 + Math.floor(alea() * 3) }, () => ligne(l)) }; } },
   { nom: "plusieurs taux positifs", faire: () => ({ tva_rate: 20, items: Array.from({ length: 2 + Math.floor(alea() * 5) }, () => ligne(choix([20, 10, 5.5, 2.1]))) }) },
   { nom: "plusieurs taux dont 0 %", faire: () => ({ tva_rate: 20, items: [ligne(20), ligne(0), ...Array.from({ length: Math.floor(alea() * 3) }, () => ligne(choix([20, 0, 10])))] }) },
+  { nom: "client intracommunautaire, une ligne à 0 %", faire: () => ({ tva_rate: 20, client_country: "DE", client_vat_number: "DE123456789", items: [ligne(20), ligne(0)] }) },
+  { nom: "client hors UE, une ligne à 0 %", faire: () => ({ tva_rate: 20, client_country: "US", client_company: "Acme Inc", items: [ligne(20), ligne(0), ligne(10)] }) },
   { nom: "franchise en base (vendeur non assujetti)", faire: () => ({ tva_rate: 0, seller_tva_number: null, items: Array.from({ length: 1 + Math.floor(alea() * 4) }, () => ligne(undefined)) }) },
 ];
 
@@ -107,7 +110,7 @@ function lire(xml: string) {
 // ── Les règles ───────────────────────────────────────────────────────────────
 const egal = (a: number, b: number) => Math.abs(a - b) < 0.005;
 const somme = (xs: number[]) => Math.round(xs.reduce((s, x) => s + Math.round(x * 100), 0)) / 100;
-const REGLES: [string, (x: ReturnType<typeof lire>, xml: string) => boolean][] = [
+const REGLES: [string, (x: ReturnType<typeof lire>, xml: string, inv: Invoice) => boolean][] = [
   ["forme : aucun montant NaN/Infinity/exponentiel", (_x, xml) => !/>(NaN|Infinity|-?\d+(\.\d+)?e[+-]?\d+)</i.test(xml)],
   ["BR-CO-10 Σ lignes = LineTotalAmount", (x) => egal(somme(x.lignes.map((l) => l.net)), x.lineTotal)],
   ["BR-CO-13 TaxBasisTotal = LineTotal", (x) => egal(x.basis, x.lineTotal)],
@@ -118,6 +121,12 @@ const REGLES: [string, (x: ReturnType<typeof lire>, xml: string) => boolean][] =
   ["BR-S-05 catégorie S ⇒ taux > 0", (x) => [...x.ventil, ...x.lignes].every((v) => v.cat !== "S" || v.taux > 0)],
   ["BR-E-05 catégorie E ⇒ taux 0", (x) => [...x.ventil, ...x.lignes].every((v) => v.cat !== "E" || v.taux === 0)],
   ["BR-E-10 catégorie E ⇒ motif d'exonération", (x) => x.ventil.every((v) => v.cat !== "E" || v.motif)],
+  // Le PDF et le XML disent le même taux : chaque taux imprimé sur le PDF est
+  // un taux déclaré dans le XML (le PDF imprimait le taux de la facture, D3).
+  ["PDF = XML : les taux imprimés sont ceux déclarés", (x, _xml, inv) => contenuFacture(inv).tva.every((t) => {
+    const m = t.libelle.match(/([\d.,]+)\s*%/);
+    return !m || x.ventil.some((v) => v.taux === Number(m[1].replace(",", ".")));
+  })],
   ["ventilation : chaque couple catégorie/taux des lignes a sa ventilation", (x) => x.lignes.every((l) => x.ventil.some((v) => v.cat === l.cat && v.taux === l.taux))],
 ];
 
@@ -133,7 +142,7 @@ for (let i = 0; i < N; i++) {
   const x = lire(xml);
   for (const [nom, regle] of REGLES) {
     total++;
-    if (!regle(x, xml)) {
+    if (!regle(x, xml, inv)) {
       const k = `${sc.nom} | ${nom}`;
       const e = echecs.get(k);
       echecs.set(k, { n: (e?.n ?? 0) + 1, exemple: e?.exemple ?? JSON.stringify({ tva_rate: inv.tva_rate, lignes: inv.items.map((l) => [l.quantity, l.unit_price, l.tva_rate ?? "-"]), xml: { lignes: x.lignes, ventil: x.ventil, tax: x.tax, grand: x.grand } }).slice(0, 500) });
@@ -146,18 +155,15 @@ for (let i = 0; i < N; i++) {
 {
   const inv = facture({ tva_rate: 20, items: [ligne(20), ligne(20)] });
   const faux = generateFacturXml(inv).replace(/(<ram:TaxTotalAmount[^>]*>)([^<]+)</, (_m, a, v) => `${a}${(Number(v) + 0.01).toFixed(2)}<`);
-  const pris = !REGLES.find(([n]) => n.startsWith("BR-CO-15"))![1](lire(faux), faux);
+  const pris = !REGLES.find(([n]) => n.startsWith("BR-CO-15"))![1](lire(faux), faux, inv);
   console.log(`${pris ? "  ok  " : "ÉCHEC "} contre-épreuve : un total de TVA falsifié d'un centime est détecté`);
   if (!pris) echecs.set("contre-épreuve", { n: 1, exemple: "la règle BR-CO-15 ne voit pas la falsification" });
 }
 
 // Écarts connus (docs/qualite/revue-code-2026-12.md) : rappelés, non bloquants.
 // Un écart connu qui disparaît bloque, pour qu'on le retire de la liste.
-const CONNUS: Record<string, string> = {
-  "un taux de ligne différent du taux de facture | BR-CO-17 TVA = base × taux": "D3, taux de ligne en mono-taux",
-  "plusieurs taux positifs | BR-CO-17 TVA = base × taux": "D3, toutes les lignes à un même taux ≠ taux de facture",
-  "plusieurs taux dont 0 % | BR-S-05 catégorie S ⇒ taux > 0": "F3, ligne à 0 % déclarée « S » en multi-taux",
-};
+// D3 et F3 résolus le 01/12/2026 (taux et catégorie effectifs par groupe).
+const CONNUS: Record<string, string> = {};
 console.log(`\n${N} factures tirées, ${total} vérifications de règles`);
 let bloquants = 0;
 for (const [k, e] of echecs) {

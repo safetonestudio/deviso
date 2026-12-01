@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { exigerObjet } from "@/lib/corps-requete";
 import { candidaturesOuvertes } from "@/lib/beta";
 import { courrielsCandidature, empreinteIp, enregistrerCandidature, type SaisieCandidature } from "@/lib/beta-candidatures";
 
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
 
   let corps: Record<string, unknown>;
   try {
-    corps = await req.json();
+    corps = exigerObjet(await req.json());
   } catch {
     return NextResponse.json({ error: "Requête illisible." }, { status: 400 });
   }

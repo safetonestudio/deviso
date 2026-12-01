@@ -111,4 +111,24 @@ if (dev?.id) {
   if (r.status < 300 && cree) await t.call(`/api/recurring?id=${cree}`, { method: "DELETE" });
 }
 
+// ── 5. Documents figés, par les routes (même règle qu'en base) ──────────────
+{
+  const factures = (await t.call("/api/invoices")).body?.invoices ?? [];
+  const envoyee = factures.find((f) => f.status === "sent");
+  if (envoyee) {
+    const m = await t.call(`/api/invoices/${envoyee.id}`, { method: "PATCH", body: JSON.stringify({ notes: "modifiée après émission" }) });
+    verifier("route : une facture envoyée ne se modifie plus (409)", m.status === 409, `HTTP ${m.status}`);
+    const a = await t.call(`/api/invoices/${envoyee.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) });
+    verifier("route : une facture émise ne s'annule pas par son statut (409)", a.status === 409, `HTTP ${a.status}`);
+    const d = await t.call(`/api/invoices/${envoyee.id}`, { method: "DELETE" });
+    verifier("route : une facture émise ne se supprime pas (409)", d.status === 409, `HTTP ${d.status}`);
+  } else verifier("route : facture envoyée à viser", false, "jeu de démonstration sans facture envoyée");
+  const devis = (await t.call("/api/proposals")).body?.proposals ?? [];
+  const signe = devis.find((d) => d.status === "signed");
+  if (signe) {
+    const m = await t.call(`/api/proposals/${signe.id}`, { method: "PATCH", body: JSON.stringify({ notes: "modifié après signature" }) });
+    verifier("route : un devis signé ne se modifie plus (409)", m.status === 409, `HTTP ${m.status}`);
+  } else verifier("route : devis signé à viser", false, "jeu de démonstration sans devis signé");
+}
+
 process.exitCode = bilan() ? 1 : 0;

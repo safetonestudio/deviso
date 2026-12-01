@@ -59,7 +59,9 @@ const CONTRAT = {
   "cron/send-reminders": { cron: true },
   "cron/superpdp-sync": { cron: true },
   "cron/veille": { cron: true },
-  "demo/end": { externe: "supprime le compte de démonstration appelant" },
+  // Sans session, répond « déjà terminée » sans rien faire : voulu, la fin de
+  // démo part aussi par sendBeacon après la purge (route idempotente).
+  "demo/end": { public: "idempotente sans session", externe: "supprime le compte de démonstration appelant" },
   "demo/heartbeat": {},
   "demo/start": { externe: "crée un compte, budget de 10/h", anonymeNonSonde: true },
   "export/fec": {},
@@ -131,35 +133,9 @@ const CONTRAT = {
 
 // ── Écarts connus (docs/qualite/revue-code-2026-12.md) ───────────────────────
 // Ils ne bloquent pas, ils sont rappelés à chaque passage. Tout autre échec bloque.
-const R12 = "revue 12/2026";
-const connus = {
-  "anonyme POST /api/demo/end : refusé": `${R12} F9, répond 200 sans rien faire`,
-  // Réponses « succès » sur une ressource d'autrui : rien n'est modifié
-  // (contrôle d'intégrité plus bas), mais la réponse ment ou plante.
-  "étranger PATCH /api/catalog/[id] (ressource du titulaire) : réponse de refus": `${R12} F8, 500 au lieu de 404`,
-  "comptable PATCH /api/catalog/[id] (dossier de son client) : réponse de refus": `${R12} F8, 500 au lieu de 404`,
-  "étranger PATCH /api/proposals/[id] (ressource du titulaire) : réponse de refus": `${R12} F8, 500 au lieu de 404`,
-  "comptable PATCH /api/proposals/[id] (dossier de son client) : réponse de refus": `${R12} F8, 500 au lieu de 404`,
-  "étranger DELETE /api/catalog/[id] (ressource du titulaire) : réponse de refus": `${R12} F8, « succès » sans suppression`,
-  "comptable DELETE /api/catalog/[id] (dossier de son client) : réponse de refus": `${R12} F8, « succès » sans suppression`,
-  "étranger DELETE /api/templates/[id] (ressource du titulaire) : réponse de refus": `${R12} F8, « succès » sans suppression`,
-  "comptable DELETE /api/templates/[id] (dossier de son client) : réponse de refus": `${R12} F8, « succès » sans suppression`,
-  "étranger DELETE /api/team/[memberId] (ressource du titulaire) : réponse de refus": `${R12} F8, « succès » sans suppression`,
-  "comptable DELETE /api/team/[memberId] (dossier de son client) : réponse de refus": `${R12} F8, « succès » sans suppression`,
-};
-for (const [route, m, corps] of [
-  ["invoices", "POST", ["JSON cassé", "null"]], ["proposals", "POST", ["JSON cassé", "tableau", "null", "types faux", "valeurs absurdes", "NaN / Infinity"]],
-  ["proposals/[id]", "PATCH", ["JSON cassé", "null", "types faux"]], ["catalog", "POST", ["JSON cassé", "null"]],
-  ["templates", "POST", ["JSON cassé", "null"]], ["recurring", "POST", ["JSON cassé", "null"]],
-  ["profile", "PATCH", ["JSON cassé", "tableau", "null", "types faux", "valeurs absurdes", "NaN / Infinity"]],
-  ["notifications", "PATCH", ["JSON cassé", "null"]], ["crm", "PATCH", ["JSON cassé", "null"]],
-  ["team", "POST", ["JSON cassé", "null"]], ["team/comptable", "POST", ["JSON cassé", "null"]],
-  ["cabinet/rejoindre", "POST", ["null"]], ["cabinet/invitations", "POST", ["null"]], ["cabinet/signalement", "POST", ["null"]],
-  ["signalements/traiter", "POST", ["null"]], ["superpdp/achats", "POST", ["null"]],
-  ["public/proposals/[token]", "POST", ["JSON cassé", "null"]], ["beta/candidature", "POST", ["null"]],
-]) for (const c of corps) connus[`${m} /api/${route} [${c}] : pas d'erreur 500`] = `${R12} F7, corps invalide non rattrapé`;
-connus["PATCH /api/proposals/[id] [valeurs absurdes] : aucune valeur absurde enregistrée"] = `${R12} F5, devis sans recalcul ni contrôle`;
-connus["PATCH /api/proposals/[id] [NaN / Infinity] : aucune valeur absurde enregistrée"] = `${R12} F5, devis sans recalcul ni contrôle`;
+// F5, F7, F8 corrigés le 01/12/2026 (lib/corps-requete.ts, recalcul des
+// devis, réponses 404). La liste est vide : tout échec est nouveau.
+const connus = {};
 declarerEcartsConnus(connus);
 
 // ── Découverte ───────────────────────────────────────────────────────────────

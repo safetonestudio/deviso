@@ -1,4 +1,5 @@
 import { ventilationTva } from "@/lib/tva";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { controlerLignes, totalLigne } from "@/lib/lignes-document";
 import { ligneNegative, nettoyerNature, resoudreCategorie, type LigneNature } from "@/lib/nature-operation";
 import { NextRequest, NextResponse } from "next/server";
@@ -61,8 +62,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   // filtrer sur user.id renvoyait 404 à tout membre d'équipe, alors que la
   // liste les affichait. Le plan Pro est vendu sur le multi-utilisateurs.
   const workspaceId = await getWorkspaceUserId(user.id);
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
 
   // Marquer « payée » et dater le paiement déclenchent la déclaration
   // d'encaissement (fr:212) : réservé au titulaire du compte (décision du
@@ -171,10 +172,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     "linked_invoice_id", "operation_category", "payment_on_debit", "type_code",
   ]);
   const modifieContenu = Object.keys(safeUpdate).some((k) => CHAMPS_CONTENU.has(k));
+  // Figée dès l'émission (décision du 01/12/2026, D2) : une facture émise ne
+  // se modifie plus, elle se corrige par un avoir. Même règle en base
+  // (déclencheur invoices_integrite), qui la fait tenir hors de cette route.
   const factureFigee =
     Boolean(current?.superpdp_invoice_id) ||
     Boolean(current?.chorus_pro_ref) ||
-    current?.status === "paid";
+    (Boolean(current) && current?.status !== "draft");
   // Ressortir une facture de l'état « payée » annule un encaissement : c'est
   // le même acte que le pointer, réservé au titulaire. Sans cette garde, un
   // membre muni du seul droit `envoyer_facture` repassait une facture payée en
@@ -186,12 +190,23 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   // Une facture émise (transmise, déposée, encaissée) ne redevient jamais un
   // brouillon : « brouillon » est précisément ce qui rendait son contenu de
   // nouveau modifiable, et n'importe quel membre pouvait le poser.
+  if (factureFigee && body.status === "cancelled" && current?.status !== "cancelled") {
+    return NextResponse.json(
+      {
+        error: "FACTURE_FIGEE",
+        message:
+          "Une facture émise ne s'annule pas par son statut : elle sortirait de la comptabilité " +
+          "sans contrepartie. Établissez un avoir.",
+      },
+      { status: 409 }
+    );
+  }
   if (factureFigee && body.status === "draft") {
     return NextResponse.json(
       {
         error: "FACTURE_FIGEE",
         message:
-          "Cette facture a été émise (transmise, déposée ou encaissée) : elle ne peut pas " +
+          "Cette facture a été émise : elle ne peut pas " +
           "redevenir un brouillon. Pour la corriger, créez un avoir.",
       },
       { status: 409 }
@@ -202,7 +217,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       {
         error: "FACTURE_FIGEE",
         message:
-          "Cette facture a été émise (transmise, déposée ou encaissée) : son contenu " +
+          "Cette facture a été émise : son contenu " +
           "ne peut plus être modifié. Pour la corriger, créez un avoir.",
       },
       { status: 409 }
@@ -333,13 +348,22 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   // (art. 242 nonies A). La voie légale est l'avoir.
   const { data: facture } = await supabase
     .from("invoices")
-    .select("superpdp_invoice_id")
+    .select("status, superpdp_invoice_id, chorus_pro_ref")
     .eq("id", id)
     .eq("user_id", workspaceId)
     .maybeSingle();
   if (facture?.superpdp_invoice_id) {
     return NextResponse.json(
       { error: "FACTURE_TRANSMISE", message: "Cette facture a été transmise à la Plateforme Agréée : elle ne peut pas être supprimée. Établissez un avoir." },
+      { status: 409 }
+    );
+  }
+  // Seul un brouillon se supprime (01/12/2026) : une facture émise porte un
+  // numéro de la séquence continue, la supprimer y ferait un trou. Même règle
+  // en base (déclencheur invoices_integrite).
+  if (facture && (facture.status !== "draft" || facture.chorus_pro_ref)) {
+    return NextResponse.json(
+      { error: "FACTURE_FIGEE", message: "Une facture émise ne se supprime pas. Établissez un avoir." },
       { status: 409 }
     );
   }

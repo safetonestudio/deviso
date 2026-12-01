@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { synchroniserSieges } from "@/lib/stripe-seats";
@@ -26,7 +27,9 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     .select("status")
     .eq("id", memberId)
     .eq("owner_id", user.id)
-    .single();
+    .maybeSingle();
+  // Rien à retirer dans cet espace : on le dit, au lieu d'un « succès » (F8).
+  if (!member) return NextResponse.json({ error: "Membre introuvable" }, { status: 404 });
 
   const { error } = await admin
     .from("team_members")
@@ -77,7 +80,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const refusT = exigerTitulaire(user.id, workspaceId);
   if (refusT) return refusT;
 
-  const body = await req.json().catch(() => ({}));
+  const body = ((await lireCorps(req)) ?? {});
   const brut = body?.permissions;
   if (!brut || typeof brut !== "object") {
     return NextResponse.json({ error: "Autorisations manquantes" }, { status: 400 });

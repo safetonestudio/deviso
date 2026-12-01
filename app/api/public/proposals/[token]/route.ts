@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createHash } from "crypto";
 import { publicBaseUrl } from "@/lib/public-url";
@@ -100,8 +101,8 @@ export async function GET(_req: NextRequest, { params }: Params) {
 export async function POST(req: NextRequest, { params }: Params) {
   const { token } = await params;
   if (!token) return NextResponse.json({ error: "Token manquant" }, { status: 400 });
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
   const action: "sign" | "decline" | "view" = body.action;
   const signerName: string | undefined = body.signer_name;
 

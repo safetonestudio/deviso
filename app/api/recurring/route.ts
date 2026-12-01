@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { controlerLignes } from "@/lib/lignes-document";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -61,8 +62,8 @@ export async function POST(req: NextRequest) {
   // c'est l'acte « envoyer une facture », soumis à la même autorisation.
   const refusActe = await exigerActe(user.id, ownerId, "envoyer_facture");
   if (refusActe) return refusActe;
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
   const { client_name, client_email, client_company, client_address, items, tva_rate, payment_terms, notes, interval, day_of_month } = body;
 
   if (!items || items.length === 0) {
@@ -154,8 +155,8 @@ export async function PATCH(req: NextRequest) {
   if (!can(plan, "recurring")) return NextResponse.json({ error: "PRO_REQUIRED" }, { status: 403 });
   const refusActe = await exigerActe(user.id, ownerId, "envoyer_facture");
   if (refusActe) return refusActe;
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
   const admin = createAdminClient();
   const { error } = await admin
     .from("recurring_invoices")

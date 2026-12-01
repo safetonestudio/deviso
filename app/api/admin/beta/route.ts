@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { exigerObjet } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { estAdmin } from "@/lib/admin";
 import { accepter, inviterDirectement, refuser } from "@/lib/beta-candidatures";
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
 
   let corps: Record<string, unknown>;
   try {
-    corps = await req.json();
+    corps = exigerObjet(await req.json());
   } catch {
     return NextResponse.json({ error: "Requête illisible." }, { status: 400 });
   }

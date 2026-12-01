@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId } from "@/lib/workspace";
@@ -82,8 +83,9 @@ export async function POST(req: NextRequest) {
 
   // Disponible des Solo, jamais sur le plan gratuit.
   if (!PLANS_AUTORISES.has(profile?.plan ?? "")) return refusPlan();
-
-  const { email } = await req.json();
+  const corpsRequete = await lireCorps(req);
+  if (!corpsRequete) return corpsInvalide();
+  const { email } = corpsRequete;
   if (!email || !email.includes("@")) {
     return NextResponse.json({ error: "Email invalide" }, { status: 400 });
   }

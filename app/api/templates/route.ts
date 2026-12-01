@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 
@@ -45,8 +46,8 @@ export async function POST(req: NextRequest) {
   if (!["solo", "pro"].includes(profile?.plan ?? "")) {
     return NextResponse.json({ error: "PRO_REQUIRED" }, { status: 403 });
   }
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
   const { name, description, items, tva_rate, payment_terms, notes } = body;
 
   if (!name?.trim()) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId } from "@/lib/workspace";
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
   }
 
-  const body = await req.json().catch(() => ({}));
+  const body = ((await lireCorps(req)) ?? {});
   const motif = typeof body.motif === "string" ? body.motif : "";
   // Une explication en clair, à côté du code de la nomenclature. Sans elle, le
   // fournisseur reçoit « CALCUL_ERR » et doit deviner QUELLE ligne est fausse :

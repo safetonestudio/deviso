@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { invitationDemoRefusee } from "@/lib/garde-demo";
 
 // POST /api/team/invite-signup
 // Crée un compte sans email de confirmation (réservé au flow d'invitation)
 export async function POST(req: NextRequest) {
-  const { email, password, full_name, invite_token } = await req.json();
+  const corpsRequete = await lireCorps(req);
+  if (!corpsRequete) return corpsInvalide();
+  const { email, password, full_name, invite_token } = corpsRequete;
 
   if (!email || !password || !invite_token) {
     return NextResponse.json({ error: "Paramètres manquants" }, { status: 400 });

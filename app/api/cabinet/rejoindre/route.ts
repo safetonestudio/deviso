@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { invitationDemoRefusee } from "@/lib/garde-demo";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Non autorise" }, { status: 401 });
 
-  const body = await req.json().catch(() => ({}));
+  const body = ((await lireCorps(req)) ?? {});
   const code = normaliserCode(typeof body.code === "string" ? body.code : "");
   if (!code) return NextResponse.json({ error: "Code manquant" }, { status: 400 });
 

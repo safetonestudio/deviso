@@ -205,8 +205,22 @@ export function contenuFacture(
   // CGI » sur toute facture à 0 %, y compris une livraison intracommunautaire
   // émise par un assujetti, une déclaration écrite, et fausse, de son régime
   // fiscal.
-  const exo = motifExoneration(invoice);
+  // Taux EFFECTIF (01/12/2026, D3) : la TVA est calculée ligne par ligne au
+  // taux de chaque ligne. Une facture à un seul taux dont les lignes portent
+  // 5,5 % alors que le taux de la facture vaut 10 % imprimait « 10 % » sur une
+  // TVA calculée à 5,5 %. Même règle que le Factur-X (lib/invoice-xml.ts).
+  const ventilTaux = ventilationTva(invoice.items, invoice.tva_rate);
+  const tauxEffectif = ventilTaux.multiTaux
+    ? Number(invoice.tva_rate)
+    : (ventilTaux.groupes[0]?.taux ?? Number(invoice.tva_rate));
+  const exo = motifExoneration({ ...invoice, tva_rate: tauxEffectif });
   const exonere = exo.categorie !== "S";
+  // Plusieurs taux dont un à 0 % : la part sans TVA porte sa propre mention
+  // (celle qu'aurait une facture entière à 0 %), obligatoire elle aussi.
+  const tauxNuls = ventilTaux.multiTaux ? ventilTaux.groupes.filter((g) => g.taux === 0) : [];
+  const mentionPartExoneree = tauxNuls.length
+    ? motifExoneration({ ...invoice, tva_rate: 0 }).mention
+    : "";
   const isFranchise = exo.categorie === "E" && /293 B/.test(exo.mention);
   const isAcompte = invoice.invoice_type === "acompte";
   const isSolde = invoice.invoice_type === "solde";
@@ -293,7 +307,11 @@ export function contenuFacture(
   const mentions = [
     exonere
       ? exo.mention
-      : `Facture soumise à TVA, Taux applicable : ${invoice.tva_rate}%${
+      : `Facture soumise à TVA, ${
+          ventilTaux.multiTaux
+            ? `taux applicables : ${ventilTaux.groupes.map((g) => `${g.taux}%`).join(", ")}`
+            : `Taux applicable : ${tauxEffectif}%`
+        }${mentionPartExoneree ? ` (lignes à 0 % : ${mentionPartExoneree})` : ""}${
           invoice.payment_on_debit
             ? ", TVA acquittée sur les débits (art. 1693 bis CGI)"
             : ", TVA acquittée sur les encaissements"
@@ -321,7 +339,7 @@ export function contenuFacture(
       ? ventil.groupes.map((g) => ({ libelle: `${t.vatRate} ${g.taux}%`, montant: fmtMontant(g.montant_tva) }))
       : [
           {
-            libelle: exonere ? t.vatNotApplicable : `${t.vatRate} ${invoice.tva_rate}%`,
+            libelle: exonere ? t.vatNotApplicable : `${t.vatRate} ${tauxEffectif}%`,
             montant: fmtMontant(invoice.total_ttc - invoice.total_ht),
           },
         ];

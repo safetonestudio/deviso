@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
@@ -74,7 +75,9 @@ export async function PATCH(req: NextRequest) {
   if (authError || !user) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
 
   const workspaceId = await getWorkspaceUserId(user.id);
-  const { email, phone } = await req.json();
+  const corpsRequete = await lireCorps(req);
+  if (!corpsRequete) return corpsInvalide();
+  const { email, phone } = corpsRequete;
 
   if (!email) return NextResponse.json({ error: "Email requis" }, { status: 400 });
 

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile, isTeamMember } from "@/lib/workspace";
 import { SuperPdpNotConnected, SuperPdpSessionPending } from "@/lib/superpdp";
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
   // n'a qu'une adresse, son SIREN. Présent, il ouvre une ligne SECONDAIRE, ce
   // qui est le seul moyen d'éprouver la fermeture sans fermer l'adresse qui
   // rend le compte joignable.
-  const corpsOuverture = await req.json().catch(() => ({}));
+  const corpsOuverture = ((await lireCorps(req)) ?? {});
   const suffixe = typeof corpsOuverture?.suffixe === "string" ? corpsOuverture.suffixe : undefined;
 
   try {
@@ -156,7 +157,7 @@ export async function DELETE(req: Request) {
   }
 
   const workspaceId = await getWorkspaceUserId(user.id);
-  const corps = await req.json().catch(() => ({}));
+  const corps = ((await lireCorps(req)) ?? {});
   const id = Number.isInteger(corps?.id) ? (corps.id as number) : undefined;
 
   try {

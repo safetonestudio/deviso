@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { stripe, PLANS } from "@/lib/stripe";
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
 
-  const body = await req.json().catch(() => ({}));
+  const body = ((await lireCorps(req)) ?? {});
 
   // Rejet explicite plutôt que repli silencieux. La version précédente écrivait
   // `body.plan === "pro" ? "pro" : "solo"` : n'importe quelle valeur inconnue

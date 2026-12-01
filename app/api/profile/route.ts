@@ -1,4 +1,5 @@
 import { estStatut } from "@/lib/statut-entreprise";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
@@ -43,8 +44,8 @@ export async function PATCH(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
   const allowed = [
     // `address` n'est délibérément pas acceptée en écriture directe : elle est
     // dérivée des champs séparés plus bas. L'accepter permettait de la
@@ -65,6 +66,11 @@ export async function PATCH(req: NextRequest) {
     "logiciel_comptable", "export_pdf_defaut",
   ];
   const updates = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k)));
+  // Aucun champ reconnu : rien à écrire, on le dit (F7, une mise à jour vide
+  // finissait en erreur 500 « Cannot coerce the result »).
+  if (Object.keys(updates).length === 0) {
+    return NextResponse.json({ error: "Aucun champ modifiable fourni" }, { status: 400 });
+  }
   // Mot de passe Chorus Pro : chiffré avant écriture. Vide ou absent = on garde
   // celui déjà enregistré (le formulaire ne le réaffiche jamais).
   if ("chorus_pro_password" in updates) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { ligneNegative, nettoyerNature, resoudreCategorie } from "@/lib/nature-operation";
 import { createClient } from "@/lib/supabase/server";
 import { v4 as uuidv4 } from "uuid";
@@ -56,8 +57,8 @@ export async function POST(req: NextRequest) {
       { status: 403 }
     );
   }
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
   const invoiceType = body.invoice_type || "standard";
 
   // Un avoir ne se crée QUE par la route dédiée (app/api/invoices/[id]/avoir),

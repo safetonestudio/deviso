@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { getConnection } from "@/lib/superpdp";
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
   if (!conn) return NextResponse.json({ synchronise: false, raison: "non_raccorde" });
 
   // `explicite` distingue le clic de l'appel automatique au chargement de page.
-  const corps = await req.json().catch(() => ({}));
+  const corps = ((await lireCorps(req)) ?? {});
   const explicite = corps?.explicite === true;
   const delai = explicite ? DELAI_CLIC_MS : DELAI_MINIMAL_MS;
 

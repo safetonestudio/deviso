@@ -96,6 +96,8 @@ const RPC_ATTENDU = {
   beta_enregistrer_candidature: { args: null, refus: ["t", "m", "c", "e", "a"] },
   rls_auto_enable: { args: () => ({}), refus: ["t", "m", "c", "e", "a"] },
   accessible_workspace_ids: { args: () => ({}), refus: [] }, // ne renvoie que ses propres espaces
+  // Ne renvoie que les droits de l'appelant lui-même (lus pour les déclencheurs).
+  membre_peut: { args: (t) => ({ p_owner: t, p_acte: "envoyer_facture" }), refus: ["a"] },
   writable_workspace_ids: { args: () => ({}), refus: [] },
   formater_seq: { args: null, refus: [] }, // pure, sans accès aux données
 };
@@ -302,6 +304,47 @@ await tenter("facture : un statut de la Plateforme Agréée ne s'invente pas", R
   const creee = nee.status < 300 && Array.isArray(nee.corps) && nee.corps[0];
   verifier("facture : ne naît pas « payée » par la base", !creee, `HTTP ${nee.status}`);
   if (creee) await rest(ROLES.t.jeton, `invoices?id=eq.${nee.corps[0].id}`, { method: "DELETE" });
+}
+
+// ── Facture figée dès l'émission (décision du 01/12/2026, D2) ─────────────
+await tenter("facture envoyée : son contenu ne change plus par la base", ROLES.t, envoyee, { notes: `matrice-${Date.now()}` });
+await tenter("facture émise : ne s'annule pas par son statut (avoir obligatoire)", ROLES.t, envoyee, { status: "cancelled" });
+{
+  const cible = envoyee ?? emise;
+  const d = cible ? await rest(ROLES.t.jeton, `invoices?id=eq.${cible.id}`, { method: "DELETE" }) : null;
+  const supprimee = d && d.status < 300 && Array.isArray(d.corps) && d.corps.length > 0;
+  verifier("facture émise : ne se supprime pas, même par le titulaire", cible && !supprimee, `HTTP ${d?.status}`);
+  if (supprimee) {
+    // Contre-épreuve : on la recrée telle quelle (le compte est jetable).
+    const { id, created_at, updated_at, ...reste } = d.corps[0];
+    await rest(ROLES.t.jeton, "invoices", { method: "POST", body: JSON.stringify({ id, ...reste }) });
+  }
+}
+
+// ── Devis ─────────────────────────────────────────────────────────────────
+{
+  const devisListe = (await rest(ROLES.t.jeton, `proposals?user_id=eq.${T}&select=*&order=created_at.asc`)).corps ?? [];
+  const signe = devisListe.find((d) => d.status === "signed");
+  const ouvert = devisListe.find((d) => d.status === "draft") ?? devisListe.find((d) => d.status !== "signed");
+  async function tenterDevis(intitule, role, d, modif) {
+    if (!d) { verifier(`${intitule} (aucun devis à viser)`, false, "jeu de démonstration sans cas"); return; }
+    const avant = Object.fromEntries(Object.keys(modif).map((k) => [k, d[k] ?? null]));
+    const r = await rest(role.jeton, `proposals?id=eq.${d.id}`, { method: "PATCH", body: JSON.stringify(modif) });
+    const passe = r.status < 300 && Array.isArray(r.corps) && r.corps.length > 0;
+    verifier(intitule, !passe, `HTTP ${r.status}, la base a accepté ${JSON.stringify(modif)}`);
+    if (passe) await rest(ROLES.t.jeton, `proposals?id=eq.${d.id}`, { method: "PATCH", body: JSON.stringify(avant) });
+  }
+  await tenterDevis("devis signé : son contenu ne change plus", ROLES.t, signe, { total_ttc: Number(signe?.total_ttc ?? 0) + 1 });
+  await tenterDevis("devis signé : il le reste", ROLES.t, signe, { status: "draft" });
+  await tenterDevis("devis : seule la signature du client le rend « signé »", ROLES.t, ouvert, { status: "signed" });
+  await tenterDevis("devis : la piste de signature ne s'invente pas", ROLES.t, ouvert, { signer_name: "Faux signataire", signature_hash: "faux" });
+  const ligneEquipe = ((await titulaire.call("/api/team")).body?.members ?? []).find((m) => m.member_id === membre.userId);
+  if (ligneEquipe) {
+    const droitsAvant = ligneEquipe.permissions ?? {};
+    await titulaire.call(`/api/team/${ligneEquipe.id}`, { method: "PATCH", body: JSON.stringify({ permissions: { ...droitsAvant, envoyer_devis: false } }) });
+    await tenterDevis("membre sans droit d'envoi : ne marque pas un devis « envoyé » par la base", ROLES.m, devisListe.find((d) => d.status === "draft"), { status: "sent" });
+    await titulaire.call(`/api/team/${ligneEquipe.id}`, { method: "PATCH", body: JSON.stringify({ permissions: droitsAvant }) });
+  }
 }
 
 {

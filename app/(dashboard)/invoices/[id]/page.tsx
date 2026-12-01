@@ -606,7 +606,9 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
           {groupePa}
         </>
       }
-      danger={!isMember ? <ZoneSuppression libelle={estAvoir ? "Supprimer l'avoir" : "Supprimer la facture"} onConfirmer={handleDelete} enCours={deleting} /> : undefined}
+      // Seul un brouillon se supprime : une facture émise se corrige par un avoir
+      // (même règle dans la route et en base).
+      danger={!isMember && inv.status === "draft" && !inv.superpdp_invoice_id && !inv.chorus_pro_ref ? <ZoneSuppression libelle={estAvoir ? "Supprimer l'avoir" : "Supprimer la facture"} onConfirmer={handleDelete} enCours={deleting} /> : undefined}
     />
   );
 

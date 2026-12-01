@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire, exigerActe } from "@/lib/droits";
@@ -48,8 +49,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   // filtrer sur user.id renvoyait 404 à tout membre d'équipe, alors que la
   // liste les affichait. Le plan Pro est vendu sur le multi-utilisateurs.
   const workspaceId = await getWorkspaceUserId(user.id);
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
 
   // Liste blanche, comme partout ailleurs dans le projet.
   //
@@ -121,6 +122,21 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   if (Object.keys(modifs).length === 0) {
     return NextResponse.json({ error: "Aucun champ modifiable fourni" }, { status: 400 });
+  }
+
+  // Un devis signé est un contrat : son empreinte de signature porte sur ce
+  // contenu (01/12/2026). Ni son contenu ni son statut ne changent plus. Même
+  // règle en base (déclencheur proposals_integrite).
+  {
+    const { data: etat } = await supabase
+      .from("proposals").select("status").eq("id", id).eq("user_id", workspaceId).maybeSingle();
+    if (!etat) return NextResponse.json({ error: "Devis introuvable" }, { status: 404 });
+    if (etat.status === "signed") {
+      return NextResponse.json(
+        { error: "DEVIS_SIGNE", message: "Ce devis a été signé par le client : il ne se modifie plus. Établissez un nouveau devis." },
+        { status: 409 }
+      );
+    }
   }
 
   // Totaux recalculés serveur, comme pour la facture : un devis est signable,

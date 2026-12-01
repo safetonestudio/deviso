@@ -18,12 +18,16 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "Seul le propriétaire du workspace peut supprimer un modèle." }, { status: 403 });
   }
 
-  const { error } = await supabase
+  const { data: supprime, error } = await supabase
     .from("proposal_templates")
     .delete()
     .eq("id", id)
-    .eq("user_id", workspaceId);
+    .eq("user_id", workspaceId)
+    .select("id")
+    .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // « Succès » seulement si un modèle a réellement été supprimé (F8, 01/12/2026).
+  if (!supprime) return NextResponse.json({ error: "Modèle introuvable" }, { status: 404 });
   return NextResponse.json({ success: true });
 }

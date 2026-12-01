@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
@@ -37,8 +38,9 @@ export async function POST(req: NextRequest) {
   if (!["solo", "pro"].includes(profile?.plan ?? "")) {
     return NextResponse.json({ error: "PLAN_REQUIRED", message: "Le catalogue nécessite un plan payant (Solo ou Pro)." }, { status: 403 });
   }
-
-  const { name, description, unit, unit_price, type, nature } = await req.json();
+  const corpsRequete = await lireCorps(req);
+  if (!corpsRequete) return corpsInvalide();
+  const { name, description, unit, unit_price, type, nature } = corpsRequete;
   if (!name) return NextResponse.json({ error: "Nom requis" }, { status: 400 });
   // La nature (bien ou prestation) est exigee a la creation : c'est elle qui
   // suit chaque ligne de devis et de facture tiree de cette offre, et decide

@@ -248,10 +248,21 @@ export function generateFacturXml(
   // qualification fiscale.
   const exo = motifExoneration(invoice);
   const isFranchise = exo.categorie === "E" && /293 B/.test(exo.mention);
-  const taxCategory = exo.categorie;
-  const exemptionReason = exo.mention
-    ? `<ram:ExemptionReason>${esc(exo.mention)}</ram:ExemptionReason>`
-    : "";
+
+  // Catégorie et taux PAR TAUX EFFECTIF (01/12/2026, D3 et F3). Ils étaient
+  // pris au taux de la facture : une facture « à 10 % » dont toutes les lignes
+  // portent 5,5 % déclarait 10 % sur une TVA calculée à 5,5 % (BR-CO-17), et une
+  // ligne à 0 % au milieu de lignes à 20 % partait en catégorie « S » à taux
+  // nul, que la norme rejette (BR-S-05), sans motif d'exonération. La TVA est
+  // calculée ligne par ligne au taux de la ligne : le document déclare donc ce
+  // même taux, et un groupe à 0 % reçoit la qualification que lib/exoneration.ts
+  // donnerait à une facture entière à ce taux (même vendeur, même client).
+  const exoDuTaux = (taux: number) =>
+    Number(taux) === Number(invoice.tva_rate) ? exo : motifExoneration({ ...invoice, tva_rate: taux });
+  const raisonDe = (e: { mention: string }) =>
+    e.mention ? `<ram:ExemptionReason>${esc(e.mention)}</ram:ExemptionReason>` : "";
+  const tauxUnique = ventil.groupes[0]?.taux ?? invoice.tva_rate;
+  const exoUnique = exoDuTaux(tauxUnique);
 
   // Identifiants dérivés : SIREN 9 chiffres depuis le SIRET, TVA calculée si absente.
   // Identifiant légal du vendeur (BT-30). Le numéro communiqué par Super PDP
@@ -322,7 +333,7 @@ export function generateFacturXml(
       <ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${xmlAmount(item.unit_price)}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>
       <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="${unitCode(item.unit)}">${item.quantity}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
       <ram:SpecifiedLineTradeSettlement>
-        <ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode>${ventil.multiTaux ? "" : exemptionReason}<ram:CategoryCode>${ventil.multiTaux ? "S" : taxCategory}</ram:CategoryCode><ram:RateApplicablePercent>${ventil.multiTaux ? tauxLigne(item, invoice.tva_rate) : invoice.tva_rate}</ram:RateApplicablePercent></ram:ApplicableTradeTax>
+        <ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode>${ventil.multiTaux ? "" : raisonDe(exoUnique)}<ram:CategoryCode>${exoDuTaux(tauxLigne(item, invoice.tva_rate)).categorie}</ram:CategoryCode><ram:RateApplicablePercent>${tauxLigne(item, invoice.tva_rate)}</ram:RateApplicablePercent></ram:ApplicableTradeTax>
         <ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${xmlAmount(item.total)}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation>
       </ram:SpecifiedLineTradeSettlement>
     </ram:IncludedSupplyChainTradeLineItem>`
@@ -436,7 +447,7 @@ export function generateFacturXml(
     <ram:ApplicableHeaderTradeSettlement>
       <ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>
       ${paymentMeans}
-      ${ventil.multiTaux ? ventil.groupes.map((g) => `<ram:ApplicableTradeTax><ram:CalculatedAmount>${xmlAmount(g.montant_tva)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode><ram:BasisAmount>${xmlAmount(g.base_ht)}</ram:BasisAmount><ram:CategoryCode>S</ram:CategoryCode><ram:DueDateTypeCode>${dueDateTypeCode}</ram:DueDateTypeCode><ram:RateApplicablePercent>${g.taux}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`).join("") : `<ram:ApplicableTradeTax><ram:CalculatedAmount>${tvaAmount}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${exemptionReason}<ram:BasisAmount>${xmlAmount(invoice.total_ht)}</ram:BasisAmount><ram:CategoryCode>${taxCategory}</ram:CategoryCode><ram:DueDateTypeCode>${dueDateTypeCode}</ram:DueDateTypeCode><ram:RateApplicablePercent>${invoice.tva_rate}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`}
+      ${ventil.multiTaux ? ventil.groupes.map((g) => `<ram:ApplicableTradeTax><ram:CalculatedAmount>${xmlAmount(g.montant_tva)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${raisonDe(exoDuTaux(g.taux))}<ram:BasisAmount>${xmlAmount(g.base_ht)}</ram:BasisAmount><ram:CategoryCode>${exoDuTaux(g.taux).categorie}</ram:CategoryCode><ram:DueDateTypeCode>${dueDateTypeCode}</ram:DueDateTypeCode><ram:RateApplicablePercent>${g.taux}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`).join("") : `<ram:ApplicableTradeTax><ram:CalculatedAmount>${tvaAmount}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${raisonDe(exoUnique)}<ram:BasisAmount>${xmlAmount(invoice.total_ht)}</ram:BasisAmount><ram:CategoryCode>${exoUnique.categorie}</ram:CategoryCode><ram:DueDateTypeCode>${dueDateTypeCode}</ram:DueDateTypeCode><ram:RateApplicablePercent>${tauxUnique}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`}
       ${paymentTerms}
       <ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:LineTotalAmount>${xmlAmount(invoice.total_ht)}</ram:LineTotalAmount><ram:TaxBasisTotalAmount>${xmlAmount(invoice.total_ht)}</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="EUR">${tvaAmount}</ram:TaxTotalAmount><ram:GrandTotalAmount>${xmlAmount(invoice.total_ttc)}</ram:GrandTotalAmount><ram:DuePayableAmount>${xmlAmount(invoice.total_ttc)}</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>
       ${referencedDoc}

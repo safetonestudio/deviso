@@ -1,4 +1,5 @@
 import { ventilationTva } from "@/lib/tva";
+import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { controlerLignes, totalLigne } from "@/lib/lignes-document";
 import { compteSansInvitation } from "@/lib/beta-acces";
 import { estCabinet } from "@/lib/cabinet-acces";
@@ -58,14 +59,19 @@ export async function POST(req: NextRequest) {
       );
     }
   }
-
-  const body = await req.json();
+  const body = await lireCorps(req);
+  if (!body) return corpsInvalide();
   const {
     title, client_name, client_email, client_company,
     client_address, client_street, client_postcode, client_city, client_country, client_siren,
     description, items, total_ht, tva_rate, total_ttc,
     valid_until, payment_terms, notes, ai_brief
   } = body;
+  // Titre obligatoire, vérifié AVANT la numérotation (F7 : sans lui, la base
+  // refusait l'insertion et l'appelant recevait son message brut en erreur 500).
+  if (typeof title !== "string" || !title.trim()) {
+    return NextResponse.json({ error: "TITRE_REQUIS", message: "Le devis doit avoir un titre." }, { status: 400 });
+  }
 
   // Génère le numéro de devis auto.
   //

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { exigerObjet } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId } from "@/lib/workspace";
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
 
   let corps: Partial<SaisieAchat>;
   try {
-    corps = (await req.json()) as Partial<SaisieAchat>;
+    corps = exigerObjet<Partial<SaisieAchat>>(await req.json());
   } catch {
     return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
   }

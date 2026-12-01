@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // Date réelle de l'encaissement, si l'appelant la connaît. C'est elle qui
   // détermine l'exigibilité de la TVA sur les prestations de services, pas la
   // date à laquelle on pense à cocher la case.
-  const corps = await req.json().catch(() => ({}));
+  const corps = ((await lireCorps(req)) ?? {});
   const dateEncaissement = typeof corps?.date === "string" ? corps.date : null;
 
   const workspaceId = await getWorkspaceUserId(user.id);

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lireCorps } from "@/lib/corps-requete";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
@@ -159,7 +160,7 @@ export async function POST(req: NextRequest) {
   const ctx = await contexte();
   if ("refus" in ctx) return ctx.refus;
   const { supabase, workspaceId, client, siret, compte } = ctx;
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = (((await lireCorps(req)) ?? {})) as Record<string, unknown>;
 
   if (!/^\d{14}$/.test(siret)) {
     return NextResponse.json({ error: "SIRET_MANQUANT", message: "Renseignez votre SIRET (14 chiffres) dans vos paramètres avant de mandater Deviso." }, { status: 400 });
