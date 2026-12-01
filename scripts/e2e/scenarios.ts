@@ -117,7 +117,27 @@ const egal = (a: number, b: number) => Math.abs(a - b) < 0.005;
   };
   const texte = (o: Uint8Array) => new TextDecoder("utf-8").decode(o);
 
-  for (const sc of scenarios) {
+  // Numérotation à l'émission (01/12/2026) : une facture émise par l'API reçoit
+  // son numéro au passage à « envoyée », et sa date ne peut ni précéder celle
+  // d'une facture déjà numérotée du compte, ni être dans le futur (sinon elle
+  // devient la date du jour à Paris) ; un paiement ne peut précéder l'émission
+  // (409 PAIEMENT_AVANT_EMISSION). Un scénario qui émet des ventes par l'API est
+  // donc joué sur l'année en cours : ventes émises et payées le jour même, et
+  // toutes ses autres dates (achats, factures reçues) ramenées dans la même
+  // année, pour que l'export de cette année contienne tout le scénario. Les
+  // montants et les contrôles attendus restent ceux du catalogue.
+  const aujourdhui = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const adapter = (sc: Scenario): Scenario => {
+    if (!sc.ventes?.length) return sc;
+    const an = aujourdhui.slice(0, 4);
+    const copie = JSON.parse(JSON.stringify(sc).replace(new RegExp(`"${sc.annee}-`, "g"), `"${an}-`)) as Scenario;
+    copie.annee = an;
+    copie.ventes = copie.ventes!.map((v) => ({ ...v, date: aujourdhui, ...(v.payeeLe ? { payeeLe: aujourdhui } : {}) }));
+    return copie;
+  };
+
+  for (const sc0 of scenarios) {
+    const sc = adapter(sc0);
     console.log("");
     console.log(`── ${sc.nom} ${"─".repeat(Math.max(2, 56 - sc.nom.length))}`);
     console.log(`   ${sc.pourquoi}`);
@@ -210,8 +230,14 @@ const egal = (a: number, b: number) => Math.abs(a - b) < 0.005;
       }) });
       const id = cree.body?.invoice?.id;
       if (!id) { verifier("création d'une vente par l'API", false, `HTTP ${cree.status} ${JSON.stringify(cree.body).slice(0, 120)}`); continue; }
-      await client.call(`/api/invoices/${id}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
-      if (v.payeeLe) await client.call(`/api/invoices/${id}`, { method: "PATCH", body: JSON.stringify({ status: "paid", paid_at: v.payeeLe, payment_mode: "virement" }) });
+      // Chaque PATCH est contrôlé : un refus (409 de chronologie, etc.) ne passe plus en silence.
+      const emise = await client.call(`/api/invoices/${id}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
+      verifier(`émission de la vente « ${v.client} » : HTTP 200`, emise.status === 200, `HTTP ${emise.status} ${JSON.stringify(emise.body).slice(0, 160)}`);
+      if (emise.status !== 200) continue;
+      if (v.payeeLe) {
+        const payee = await client.call(`/api/invoices/${id}`, { method: "PATCH", body: JSON.stringify({ status: "paid", paid_at: v.payeeLe, payment_mode: "virement" }) });
+        verifier(`paiement de la vente « ${v.client} » : HTTP 200`, payee.status === 200, `HTTP ${payee.status} ${JSON.stringify(payee.body).slice(0, 160)}`);
+      }
     }
 
     if (sc.ventesEnMasse) {
@@ -236,6 +262,14 @@ const egal = (a: number, b: number) => Math.abs(a - b) < 0.005;
       const r = await cabinet.call("/api/profile", { method: "PATCH", body: JSON.stringify({ plan_comptes_fec: sc.planCabinet.plan }) });
       verifier(`plan du cabinet : HTTP ${sc.planCabinet.status} attendu`, r.status === sc.planCabinet.status, `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 160)}`);
     }
+
+    // Année en cours : le jeu de démonstration du compte y porte ses propres
+    // achats (dont des déclarations en échec), étrangers au scénario. Pour un
+    // scénario rejoué sur l'année en cours, les alertes ne sont lues que sur
+    // les pièces du scénario ; l'équilibre, la chronologie, la numérotation et
+    // l'identité cabinet/Quadra restent contrôlés sur tout le fichier.
+    const piecesScenario = [...(sc.recues ?? []).map((f) => f.numero), ...(sc.etrangers ?? []).map((a) => a.numero)];
+    const pieceDuScenario = (texteAlerte: string) => sc === sc0 || piecesScenario.some((p) => texteAlerte.includes(p));
 
     // 3. Les vrais exports.
     const fecClient = await telecharger(`/api/export/fec?year=${sc.annee}`, client.cookie);
@@ -275,7 +309,7 @@ const egal = (a: number, b: number) => Math.abs(a - b) < 0.005;
     const acomptes = (zip.match(/acompte correspondant non retrouvé/g) ?? []).length;
     if (sc.attendu.aVerifier !== undefined) verifier(`soldes à vérifier : ${sc.attendu.aVerifier} attendu(s)`, acomptes === sc.attendu.aVerifier, `${acomptes} trouvé(s)`);
     const note = zip.match(/doit vérifier[^\n]*\r\n((?:- [^\r\n]*\r\n)+)/)?.[1] ?? "";
-    const lignesNote = note.split("\r\n").filter((l) => l.startsWith(`- ${nomDossier} : `));
+    const lignesNote = note.split("\r\n").filter((l) => l.startsWith(`- ${nomDossier} : `) && pieceDuScenario(l));
     const attendues = sc.attendu.alertes ?? (sc.attendu.aVerifier ? Array(sc.attendu.aVerifier).fill("acompte correspondant non retrouvé") : []);
     verifier(`alertes « à vérifier » : ${attendues.length} attendue(s)`, lignesNote.length === attendues.length, lignesNote.join(" | ") || "aucune");
     for (const a of new Set(attendues)) {
@@ -284,14 +318,14 @@ const egal = (a: number, b: number) => Math.abs(a - b) < 0.005;
     // Les mêmes alertes AVANT le téléchargement : la fenêtre d'export les lit
     // par cette route, et la fiche du dossier les montre dans ses anomalies.
     const avant = await cabinet.call(`/api/cabinet/export/alertes?year=${sc.annee}&clients=${client.userId}`);
-    const listeAvant: string[] = (avant.body?.dossiers ?? []).flatMap((d: { aVerifier: string[] }) => d.aVerifier);
+    const listeAvant: string[] = (avant.body?.dossiers ?? []).flatMap((d: { aVerifier: string[] }) => d.aVerifier).filter(pieceDuScenario);
     verifier(
       "fenêtre d'export : mêmes alertes que l'archive, avant le téléchargement",
       avant.status === 200 && listeAvant.length === lignesNote.length && lignesNote.every((l) => listeAvant.some((t) => l.endsWith(t))),
       `HTTP ${avant.status}, ${listeAvant.join(" | ") || "aucune"}`
     );
     const [synthese] = await syntheseDossiers(admin, [client.userId], new Date(`${sc.annee}-12-31T12:00:00Z`));
-    const dansAnomalies = (synthese?.anomalies ?? []).filter((x) => x.libelle.startsWith(`Achats ${sc.annee} à vérifier`));
+    const dansAnomalies = (synthese?.anomalies ?? []).filter((x) => x.libelle.startsWith(`Achats ${sc.annee} à vérifier`) && pieceDuScenario(x.libelle));
     verifier(
       "anomalies du dossier côté cabinet : mêmes alertes",
       dansAnomalies.length === Math.min(listeAvant.length, 5) && dansAnomalies.every((x) => listeAvant.some((t) => x.libelle.endsWith(t))),
