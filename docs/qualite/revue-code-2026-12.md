@@ -106,6 +106,14 @@ Les tests portent désormais ces règles. Leurs listes d'écarts connus sont **v
 - la validation par le **validateur officiel** Factur-X : les règles sont réimplémentées ici, pas le Schematron complet ;
 - les tests de mutation, qui mesurent si les tests attrapent des bugs introduits volontairement.
 
-## 5. Statut
+## 5. Mise en production du 01/12/2026
 
-Voir la section « Mise en production » ci-dessous, complétée au déploiement.
+- **Code :** c70a9e9 sur main, `check:prod` vert.
+- **Migration :** `20261201_factures_integrite_en_base` appliquée **après** le déploiement du code, car la création de facture passe désormais par le serveur.
+- **Batterie en production :**
+  - matrice base : 371/371 ;
+  - montants et documents figés : 23/23 ;
+  - matrice routes : 514/514, sans erreur 500 ni écart connu ;
+  - suites existantes sans régression : promesses 22/22, devis 11/11, permissions 27/27, équipe 27/27, envois 20/20, rôles 50/50, catalogue 25/25.
+- **Avoirs : 18/20.** Les 2 échecs viennent du compte de test de la Plateforme Agréée, « Non raccordé » : ce compte n'est plus raccordé au bac à sable. Ils ne viennent pas des correctifs, mais ce n'est pas vérifié plus avant.
+- **Non rejoués** (limite de comptes de démonstration) : `test:crons` et `test:revue-2026-11`.
