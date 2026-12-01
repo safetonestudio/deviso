@@ -223,7 +223,7 @@ export type AchatsDuDossier = {
   aVerifier: string[];
 };
 
-type Recue = {
+export type Recue = {
   id: number;
   number: string | null;
   issue_date: string;
@@ -249,7 +249,7 @@ type Recue = {
  * La ventilation, le déjà-versé et les lignes sont convertis aussi, la TVA par
  * taux étant ajustée pour que sa somme soit exactement BT-111.
  */
-function convertirRecue(f: Recue, taux: number): Recue {
+export function convertirRecue(f: Recue, taux: number): Recue {
   const en = (f.en_invoice ?? {}) as Record<string, unknown>;
   const conv = (v: unknown) => arrondi(nombre(v) / taux);
   const totaux = { ...((en.totals as Record<string, unknown>) ?? {}) };
@@ -262,19 +262,26 @@ function convertirRecue(f: Recue, taux: number): Recue {
         return c;
       })
     : en.vat_break_down;
-  if (Array.isArray(vb) && bt111 !== null && vb.length > 0) {
+  // TVA totale en euros : BT-111 quand la facture le donne, sinon la TVA
+  // totale convertie. La ventilation par taux est TOUJOURS ramenée à ce total
+  // (écart porté par le plus gros taux). Sans BT-111, l'ajustement manquait :
+  // chaque taux converti et arrondi à part, leur somme s'écartait d'un centime
+  // de la TVA totale (429 cas sur 3 000 dans scripts/test-proprietes-comptables.ts),
+  // et le fournisseur était crédité d'un centime de plus ou de moins que le TTC.
+  const tvaTotaleEuros = bt111 ?? conv(f.total_vat);
+  if (Array.isArray(vb) && vb.length > 0) {
     const cle = (g: Record<string, unknown>) => Object.keys(g).find((k) => /tax_amount|vat_amount/i.test(k));
     const somme = vb.reduce((x, g) => x + nombre(g[cle(g) ?? ""]), 0);
     const plusGros = vb.reduce((m, g) => (nombre(g[cle(g) ?? ""]) > nombre(m[cle(m) ?? ""]) ? g : m), vb[0]);
     const k = cle(plusGros);
-    if (k) plusGros[k] = arrondi(nombre(plusGros[k]) + bt111 - somme).toFixed(2);
+    if (k) plusGros[k] = arrondi(nombre(plusGros[k]) + tvaTotaleEuros - somme).toFixed(2);
   }
   if (totaux.paid_amount !== undefined) totaux.paid_amount = conv(totaux.paid_amount).toFixed(2);
   const lignes = Array.isArray(en.lines)
     ? (en.lines as Record<string, unknown>[]).map((l) => ({ ...l, net_amount: conv(l.net_amount).toFixed(2) }))
     : en.lines;
   const ht = conv(f.total_without_vat);
-  const tva = bt111 ?? conv(f.total_vat);
+  const tva = tvaTotaleEuros;
   return {
     ...f,
     total_without_vat: ht,

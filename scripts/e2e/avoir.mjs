@@ -110,11 +110,13 @@ const creee = await appel("/api/invoices", {
   }),
 });
 const idFacture = creee.body?.invoice?.id;
-const numeroFacture = creee.body?.invoice?.invoice_number;
 verifier("une facture est créée", Boolean(idFacture), `HTTP ${creee.status}`);
 if (!idFacture) process.exit(bilan());
 
-await appel(`/api/invoices/${idFacture}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
+// Le numéro naît à l'émission (01/12/2026), pas à la création.
+const envoyee = await appel(`/api/invoices/${idFacture}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
+const numeroFacture = envoyee.body?.invoice?.invoice_number;
+verifier("la facture reçoit son numéro à l'émission", Boolean(numeroFacture), `HTTP ${envoyee.status}, numéro ${numeroFacture}`);
 const emise = await appel(`/api/superpdp/invoices/${idFacture}/emettre`, { method: "POST" });
 verifier(
   "elle est transmise, donc elle n'est plus modifiable",
@@ -140,9 +142,9 @@ verifier(
   `linked_invoice_id = ${avoir.linked_invoice_id}`,
 );
 verifier(
-  "il a son propre numéro, distinct de la facture",
-  Boolean(avoir.invoice_number) && avoir.invoice_number !== numeroFacture,
-  `${avoir.invoice_number} contre ${numeroFacture}`,
+  "brouillon, il n'a pas encore de numéro (attribué à son émission)",
+  avoir.invoice_number == null,
+  `numéro ${avoir.invoice_number}`,
 );
 verifier(
   "il naît en brouillon, pour pouvoir être réduit avant envoi",
@@ -185,7 +187,13 @@ verifier(
 // ── Transmission réelle ────────────────────────────────────────────────────
 //
 // Un avoir qui valide mais que la Plateforme Agréée refuse ne sert à rien.
-await appel(`/api/invoices/${avoir.id}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
+const avoirEnvoye = await appel(`/api/invoices/${avoir.id}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
+avoir.invoice_number = avoirEnvoye.body?.invoice?.invoice_number ?? null;
+verifier(
+  "émis, il reçoit son propre numéro, distinct de la facture",
+  Boolean(avoir.invoice_number) && avoir.invoice_number !== numeroFacture,
+  `${avoir.invoice_number} contre ${numeroFacture}`,
+);
 const emisAvoir = await appel(`/api/superpdp/invoices/${avoir.id}/emettre`, { method: "POST" });
 verifier(
   "la Plateforme Agréée accepte l'avoir",

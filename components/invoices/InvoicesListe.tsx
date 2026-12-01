@@ -99,14 +99,14 @@ export function InvoicesListe({
               }
               sousTitre={
                 <span className="text-gray-400">
-                  <span className="font-mono">{inv.invoice_number}</span>
+                  <span className="font-mono">{inv.invoice_number ?? "Brouillon"}</span>
                   {TYPE_SUFFIXE[inv.invoice_type] ?? ""} · {fmtDate(inv.issue_date)}
                 </span>
               }
               montant={euros(inv.total_ttc)}
             >
               <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-sm mb-4">
-                <Champ libelle="Numéro" valeur={inv.invoice_number} mono />
+                <Champ libelle="Numéro" valeur={inv.invoice_number ?? "Attribué à l'émission"} mono />
                 <Champ libelle="Client" valeur={inv.client_company || inv.client_name || "-"} />
                 <Champ libelle="Émise le" valeur={fmtDate(inv.issue_date)} />
                 <Champ libelle="Échéance" valeur={fmtDate(inv.due_date)} />

@@ -3,7 +3,6 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
-import { numeroDocument } from "@/lib/numerotation";
 import { verdictAvoir } from "@/lib/superpdp-avoir";
 
 /**
@@ -109,27 +108,19 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: strin
     return NextResponse.json(
       {
         error: "Avoir déjà établi",
-        message: `L'avoir ${dejaAvoir.invoice_number} annule déjà cette facture.`,
+        message: dejaAvoir.invoice_number
+          ? `L'avoir ${dejaAvoir.invoice_number} annule déjà cette facture.`
+          : "Un avoir (brouillon, pas encore émis) annule déjà cette facture.",
         avoirId: dejaAvoir.id,
       },
       { status: 409 }
     );
   }
 
-  let numero: string;
-  try {
-    numero = await numeroDocument(supabase, workspaceId, "avoir");
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: "NUMEROTATION_INDISPONIBLE",
-        message: err instanceof Error ? err.message : "Numérotation indisponible.",
-      },
-      { status: 500 }
-    );
-  }
+  // L'avoir naît brouillon, SANS numéro (01/12/2026) : la base le numérote à
+  // son émission, dans la même série que les factures (lib/numerotation.ts).
 
-  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const aujourdhui = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 
   // On reprend tout de la facture d'origine, parties, adresses, lignes,
   // montants, régime de TVA, et on ne change QUE ce qui fait de ce document
@@ -190,7 +181,6 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: strin
     .insert({
       ...reprise,
       user_id: workspaceId,
-      invoice_number: numero,
       invoice_type: "avoir",
       // 381 « Note de crédit commerciale ». C'est ce code, et lui seul, qui dit
       // que les montants doivent être rendus.

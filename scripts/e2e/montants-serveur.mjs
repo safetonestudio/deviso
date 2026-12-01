@@ -73,13 +73,19 @@ if (fac?.id) {
   const r = await t.call("/api/invoices", { method: "POST", body: JSON.stringify({ client_name: "x", items: lignes, tva_rate: 250 }) });
   verifier("facture (création) : taux 250 % refusé", r.status === 400, `HTTP ${r.status}`);
   if (r.status < 300) await t.call(`/api/invoices/${lu(r, "invoice")?.id}`, { method: "DELETE" });
-  // Numérotation : le numéro est celui de la séquence, jamais celui de l'appelant.
+  // Numérotation : le numéro est attribué à l'émission, par la base, jamais par l'appelant.
   const choisi = `CHOISI-${Date.now()}`;
   const n = await t.call("/api/invoices", { method: "POST", body: JSON.stringify({ client_name: "x", items: lignes, tva_rate: 20, invoice_number: choisi }) });
   const nf = lu(n, "invoice");
-  verifier("facture (création) : un numéro choisi par l'appelant est ignoré", n.status === 201 && nf?.invoice_number && nf.invoice_number !== choisi,
+  verifier("facture (création) : brouillon sans numéro, même si l'appelant en envoie un", n.status === 201 && nf?.invoice_number == null,
     `HTTP ${n.status}, numéro ${nf?.invoice_number}`);
-  if (nf?.id) await t.call(`/api/invoices/${nf.id}`, { method: "DELETE" });
+  if (nf?.id) {
+    const e = await t.call(`/api/invoices/${nf.id}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
+    const num = lu(e, "invoice")?.invoice_number;
+    verifier("facture (émission) : le numéro vient de la séquence, pas de l'appelant", e.status === 200 && !!num && num !== choisi,
+      `HTTP ${e.status}, numéro ${num}`);
+    // Facture émise : elle ne se supprime plus, elle reste dans le compte démo (jetable).
+  }
   await t.call(`/api/invoices/${fac.id}`, { method: "DELETE" });
 }
 

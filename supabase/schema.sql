@@ -139,7 +139,7 @@ create table if not exists public.invoices (
   proposal_id         uuid references public.proposals on delete set null,
 
   -- Numérotation
-  invoice_number      text not null,                 -- ex: "2026-001"
+  invoice_number      text,                          -- ex: "2026-001" ; null tant que brouillon, voir 20261201b
 
   -- Informations client (mentions obligatoires 2026)
   client_name         text,

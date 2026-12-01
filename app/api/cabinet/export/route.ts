@@ -165,7 +165,9 @@ async function exporter(req: NextRequest) {
         }
       : undefined;
     for (const inv of invoices ?? []) {
-      if (!inv.invoice_number) continue;
+      // Un brouillon peut porter un numéro (envoi par e-mail échoué) : seule une
+      // facture émise est une pièce, comme pour les écritures.
+      if (!inv.invoice_number || !(STATUTS_FEC as readonly string[]).includes(inv.status)) continue;
       const lie = await documentLie(admin, inv, ownerId);
       const pdf = await generateFacturXPdf(inv as Invoice, { accent: p?.proposal_color, modele: p?.proposal_template }, paymentInfo, lie.numero, lie.date);
       const nomPdf = format === "quadra" ? `${base}/${nomsQuadra.get(inv.invoice_number)}` : `${base}/pieces/${segmentPiece(inv.invoice_number)}.pdf`;

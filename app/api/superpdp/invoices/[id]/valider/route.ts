@@ -104,8 +104,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     dateDocLie = liee?.issue_date ?? null;
   }
 
+  // Un brouillon n'a pas encore de numéro (attribué à l'émission, 01/12/2026) :
+  // on valide avec un numéro provisoire plutôt que d'en consommer un, ce qui
+  // laisserait un trou si le brouillon n'était jamais émis. Le contrôle porte
+  // sur la structure, pas sur la valeur du numéro.
   const xml = generateFacturXml(
-    facture as unknown as Invoice,
+    { ...(facture as unknown as Invoice), invoice_number: facture.invoice_number || "BROUILLON" },
     numeroAcompte,
     profil
       ? {

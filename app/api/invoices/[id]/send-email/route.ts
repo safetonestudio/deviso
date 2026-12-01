@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { officialiserFacture, DocumentLieNonEmis } from "@/lib/numerotation";
 import { generateFacturXPdf, facturxFilename } from "@/lib/facturx";
 import { documentLie } from "@/lib/document-lie";
 import { envoyerCourriel } from "@/lib/resend";
@@ -34,8 +36,34 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   if (error || !data) return NextResponse.json({ error: "Facture introuvable" }, { status: 404 });
 
-  const invoice = data as Invoice;
-  if (!invoice.client_email) return NextResponse.json({ error: "Email client manquant" }, { status: 400 });
+  let invoice = data as Invoice;
+  const destinataire = invoice.client_email;
+  if (!destinataire) return NextResponse.json({ error: "Email client manquant" }, { status: 400 });
+
+  // Une facture annulée ne s'émet pas et ne part pas : son numéro reste dans la série.
+  if (invoice.status === "cancelled") {
+    return NextResponse.json({ error: "Facture annulée : elle ne peut pas être envoyée." }, { status: 409 });
+  }
+
+  // Un brouillon reçoit son numéro ICI, avant que le PDF joint ne soit produit
+  // (01/12/2026 : le numéro est attribué à l'émission, plus à la création).
+  // Si l'envoi échoue plus bas, le brouillon garde son numéro : il se renvoie
+  // ou s'annule, il ne se supprime plus (ce serait un trou dans la série).
+  if (!invoice.invoice_number) {
+    try {
+      await officialiserFacture(createAdminClient(), id);
+    } catch (e) {
+      return NextResponse.json(
+        { error: (e as Error).message },
+        { status: e instanceof DocumentLieNonEmis ? 409 : 500 }
+      );
+    }
+    const { data: relue } = await supabase.from("invoices").select("*").eq("id", id).eq("user_id", workspaceId).maybeSingle();
+    if (!relue?.invoice_number) {
+      return NextResponse.json({ error: "Le numéro n'a pas pu être attribué, rien n'a été envoyé." }, { status: 500 });
+    }
+    invoice = relue as Invoice;
+  }
 
   // Le profil de l'ESPACE, pas celui de la personne connectée.
   //
@@ -163,7 +191,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     from: invoiceFrom,
     // Idem : une question sur la facture doit atterrir chez l'émetteur.
     ...(profileData?.email ? { replyTo: profileData.email } : {}),
-    to: invoice.client_email,
+    to: destinataire,
     subject: estAvoir
       ? `Avoir de ${invoiceDisplayName}, ${invoice.invoice_number} (${amount})`
       : `Votre facture de ${invoiceDisplayName}, ${invoice.invoice_number} (${amount})`,
@@ -186,10 +214,11 @@ export async function POST(req: NextRequest, { params }: Params) {
       : /rate|limit/i.test(brut)
         ? "Trop d'envois en peu de temps. Réessayez dans quelques minutes."
         : "L'email n'a pas pu être envoyé. Réessayez dans quelques instants.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    // `invoice` : le brouillon porte désormais son numéro, l'écran l'affiche.
+    return NextResponse.json({ error: message, invoice }, { status: 500 });
   }
 
-  await supabase.from("invoices").update({ status: "sent" }).eq("id", id).eq("status", "draft");
+  const { data: envoyee } = await supabase.from("invoices").update({ status: "sent" }).eq("id", id).eq("status", "draft").select().maybeSingle();
 
-  return NextResponse.json({ success: true });
+  return NextResponse.json({ success: true, invoice: envoyee ?? invoice });
 }

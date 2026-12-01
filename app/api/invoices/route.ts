@@ -7,7 +7,6 @@ import { v4 as uuidv4 } from "uuid";
 import type { ProposalItem } from "@/types";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { resolveAddress } from "@/lib/address";
-import { numeroDocument } from "@/lib/numerotation";
 import { ventilationTva } from "@/lib/tva";
 import { controlerLignes, totalLigne } from "@/lib/lignes-document";
 
@@ -123,28 +122,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Génère le numéro de facture auto si absent. La règle vit dans
-  // lib/numerotation.ts, partagée avec la création d'avoir, voir ce fichier
-  // pour le pourquoi du refus plutôt que du repli.
-  //
-  // Le numéro envoyé par l'appelant est IGNORÉ (01/12/2026) : il était repris
-  // tel quel s'il était fourni, ce qui laissait un appel direct choisir son
-  // numéro et casser la séquence continue exigée (CGI, art. 242 nonies A).
-  // L'écran n'en envoie jamais.
-  let invoiceNumber: string | null = null;
-  {
-    try {
-      invoiceNumber = await numeroDocument(supabase, workspaceId, invoiceType);
-    } catch (err) {
-      return NextResponse.json(
-        {
-          error: "NUMEROTATION_INDISPONIBLE",
-          message: err instanceof Error ? err.message : "Numérotation indisponible.",
-        },
-        { status: 500 }
-      );
-    }
-  }
+  // Pas de numéro à la création (01/12/2026) : un brouillon n'en a pas. La
+  // base l'attribue à l'émission (lib/numerotation.ts), sinon supprimer un
+  // brouillon laissait un trou dans la série (CGI, art. 242 nonies A). Un
+  // numéro envoyé par l'appelant est ignoré, comme avant.
 
   // Adresses : on dérive la forme affichable des champs saisis, des deux côtés.
   // Rien n'est requis, une facture doit pouvoir être créée avec une adresse
@@ -232,7 +213,6 @@ export async function POST(req: NextRequest) {
       seller_address: sellerAddr.formatted,
       user_id: workspaceId,
       created_by: user.id,
-      invoice_number: invoiceNumber,
       items: itemsWithIds,
       operation_category: resolution.categorie,
       tva_rate: tvaRate,

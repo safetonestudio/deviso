@@ -87,11 +87,12 @@ const ATTENDU = {
   waitlist: SERVEUR,
 };
 // Fonctions appelables : refusées pour tout autre que l'espace lui-même.
-// Les appels du titulaire et du membre ne sont pas sondés : ils consommeraient
-// un numéro (c'est leur rôle).
+// Les numéros de facture et d'acompte sont tirés par la base à l'émission :
+// plus aucun utilisateur ne peut appeler ces fonctions. Seule next_proposal_number
+// reste permise au titulaire et au membre (non sondée : elle consommerait un numéro).
 const RPC_ATTENDU = {
-  next_invoice_number: { args: (t) => ({ p_user_id: t }), refus: ["c", "e", "a"] },
-  next_acompte_number: { args: (t) => ({ p_user_id: t }), refus: ["c", "e", "a"] },
+  next_invoice_number: { args: (t) => ({ p_user_id: t }), refus: ["t", "m", "c", "e", "a"] },
+  next_acompte_number: { args: (t) => ({ p_user_id: t }), refus: ["t", "m", "c", "e", "a"] },
   next_proposal_number: { args: (t) => ({ p_user_id: t }), refus: ["c", "e", "a"] },
   next_document_seq: { args: null, refus: ["t", "m", "c", "e", "a"] },
   admin_pilotage: { args: () => ({}), refus: ["t", "m", "c", "e", "a"] },
@@ -360,6 +361,22 @@ await tenter("facture émise : ne s'annule pas par son statut (avoir obligatoire
   verifier("numérotation : un numéro de facture déjà attribué ne se réutilise pas", !cree,
     `HTTP ${doublon.status}, doublon ${emise?.invoice_number} créé`);
   if (cree) await rest(ROLES.t.jeton, `invoices?id=eq.${doublon.corps[0].id}`, { method: "DELETE" });
+}
+
+// ── Numéro attribué à l'émission par la base seule ───────────────────────
+await tenter("facture brouillon : le numéro ne se pose pas à la main (il vient de l'émission)", ROLES.t, brouillon,
+  { invoice_number: `MAIN-${Date.now()}` });
+{
+  const numerote = liste.find((f) => f.status === "draft" && f.invoice_number);
+  if (numerote) {
+    const d = await rest(ROLES.t.jeton, `invoices?id=eq.${numerote.id}`, { method: "DELETE" });
+    const supprime = d.status < 300 && Array.isArray(d.corps) && d.corps.length > 0;
+    verifier("brouillon numéroté : ne se supprime pas par la base (il s'annule)", !supprime, `HTTP ${d.status}`);
+    if (supprime) {
+      const { id, created_at, updated_at, ...reste } = d.corps[0];
+      await rest(ROLES.t.jeton, "invoices", { method: "POST", body: JSON.stringify({ id, ...reste }) });
+    }
+  }
 }
 
 {

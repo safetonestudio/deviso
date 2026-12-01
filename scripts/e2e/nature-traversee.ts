@@ -8,8 +8,11 @@
  * client → livre des recettes (écran CSV). Quatre cas : prestations seules,
  * biens seuls, mixte, ligne libre sans nature.
  *
- * Les factures sont datées de 2024 pour que le FEC et le livre de cette année
- * ne contiennent qu'elles (le jeu démo vit dans l'année courante).
+ * Les factures sont datées du jour : depuis le 01/12/2026 une facture reçoit
+ * son numéro à l'émission et sa date ne peut précéder celle d'une facture déjà
+ * numérotée (chronologie, CGI art. 242 nonies A). Elles ne sont donc plus
+ * isolées dans une année à part : FEC et livre sont lus pièce par pièce, par
+ * leur numéro.
  *
  * Lancer : npx -y tsx scripts/e2e/nature-traversee.ts
  *          (E2E_BASE_URL=http://localhost:3000 pour le code local)
@@ -19,6 +22,8 @@ import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRawStream } from "pdf-lib";
 import { openSession, verifier, bilan, BASE } from "./lib.mjs";
 
 const doc = (o: unknown) => JSON.stringify(o);
+const AUJ = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+const AN = AUJ.slice(0, 4);
 
 async function xmlDuPdf(cookie: string, id: string): Promise<string> {
   const r = await fetch(`${BASE}/api/invoices/${id}/download`, { headers: { cookie } });
@@ -90,7 +95,7 @@ async function xmlDuPdf(cookie: string, id: string): Promise<string> {
     const f = await s.call("/api/invoices", { method: "POST", body: doc({
       proposal_id: idD, ...client, items: lignesDevis, tva_rate: 20,
       ...(c.choix ? { operation_category: c.choix } : {}),
-      issue_date: "2024-05-10", due_date: "2024-06-10", type_code: "380", invoice_type: "standard",
+      issue_date: AUJ, due_date: AUJ, type_code: "380", invoice_type: "standard",
       seller_company: "Atelier Nature", seller_siren: "103340857", seller_street: "1 rue du Test", seller_postcode: "33000", seller_city: "Bordeaux",
     }) });
     const inv = f.body?.invoice;
@@ -99,19 +104,20 @@ async function xmlDuPdf(cookie: string, id: string): Promise<string> {
     const relue = await s.call(`/api/invoices/${inv.id}`);
     const it = (relue.body?.invoice?.items ?? []) as { nature?: string }[];
     verifier(`facture ${c.nom} : relue, lignes avec nature`, it.every((l, k) => l.nature === c.lignes[k].nature));
+    // Émise d'abord : un brouillon n'a ni numéro ni Factur-X (01/12/2026).
+    const emise = await s.call(`/api/invoices/${inv.id}`, { method: "PATCH", body: doc({ status: "sent" }) });
     const xml = await xmlDuPdf(s.cookie, inv.id);
     const bt23 = /<ram:BusinessProcessSpecifiedDocumentContextParameter><ram:ID>([A-Z0-9]+)<\/ram:ID>/.exec(xml)?.[1];
     verifier(`facture ${c.nom} : PDF téléchargé, XML embarqué BT-23 = ${c.bt23}`, bt23 === c.bt23, `BT-23 lu : ${bt23 ?? xml.slice(0, 80)}`);
-    await s.call(`/api/invoices/${inv.id}`, { method: "PATCH", body: doc({ status: "sent" }) });
-    const p = await s.call(`/api/invoices/${inv.id}`, { method: "PATCH", body: doc({ status: "paid", paid_at: "2024-06-01", payment_mode: "virement" }) });
+    const p = await s.call(`/api/invoices/${inv.id}`, { method: "PATCH", body: doc({ status: "paid", paid_at: AUJ, payment_mode: "virement" }) });
     verifier(`facture ${c.nom} : marquée payée`, p.status === 200, `HTTP ${p.status}`);
-    factures[c.nom] = { id: inv.id, numero: inv.invoice_number };
+    factures[c.nom] = { id: inv.id, numero: emise.body?.invoice?.invoice_number };
   }
 
   console.log("── 3. Refus : nature manquante, montant négatif ───────────────");
   const avant = await s.call("/api/invoices");
   const nbAvant = (avant.body?.invoices ?? []).length;
-  const base3 = { ...client, tva_rate: 20, issue_date: "2024-05-11", type_code: "380", invoice_type: "standard" };
+  const base3 = { ...client, tva_rate: 20, issue_date: AUJ, type_code: "380", invoice_type: "standard" };
   const libre = { description: "Ligne libre", quantity: 1, unit: "forfait", unit_price: 20, total: 20 };
   const refus = await s.call("/api/invoices", { method: "POST", body: doc({ ...base3, items: [depuisOffre(oS, 1), libre] }) });
   verifier("ligne sans nature : refus NATURE_A_PRECISER", refus.status === 400 && refus.body?.error === "NATURE_A_PRECISER", `HTTP ${refus.status} ${JSON.stringify(refus.body)}`);
@@ -121,11 +127,10 @@ async function xmlDuPdf(cookie: string, id: string): Promise<string> {
   verifier("ligne à montant négatif : refus LIGNE_NEGATIVE", refusNeg.status === 400 && refusNeg.body?.error === "LIGNE_NEGATIVE", `HTTP ${refusNeg.status}`);
   const apres = await s.call("/api/invoices");
   verifier("les refus n'ont créé aucune facture", (apres.body?.invoices ?? []).length === nbAvant);
-  const suivante = await s.call("/api/invoices", { method: "POST", body: doc({ ...base3, issue_date: "2024-05-12", items: [{ ...libre, nature: "goods" }] }) });
+  const suivante = await s.call("/api/invoices", { method: "POST", body: doc({ ...base3, issue_date: AUJ, items: [{ ...libre, nature: "goods" }] }) });
   verifier("même ligne libre avec sa nature : acceptée, biens", suivante.status === 201 && suivante.body?.invoice?.operation_category === "goods");
   const derniere = factures["« services » envoyé sur une mixte"]?.numero ?? "";
-  const numSuiv = Number(String(suivante.body?.invoice?.invoice_number ?? "").split("-").pop());
-  verifier("les refus n'ont pas consommé de numéro (numérotation continue)", numSuiv === Number(derniere.split("-").pop()) + 1, `${derniere} puis ${suivante.body?.invoice?.invoice_number}`);
+  verifier("brouillon : pas encore de numéro", suivante.body?.invoice?.invoice_number == null, `numéro ${suivante.body?.invoice?.invoice_number}`);
 
   console.log("── 3 bis. Modification (PATCH) : même règle ───────────────────");
   const idS = suivante.body?.invoice?.id;
@@ -140,7 +145,11 @@ async function xmlDuPdf(cookie: string, id: string): Promise<string> {
     verifier("PATCH de lignes mixtes : catégorie recalculée « mixed »", pMixte.status === 200 && pMixte.body?.invoice?.operation_category === "mixed", `${pMixte.status} ${pMixte.body?.invoice?.operation_category}`);
     const pInv = await s.call(`/api/invoices/${idS}`, { method: "PATCH", body: doc({ items: [{ ...libre, nature: "bien" }] }) });
     verifier("PATCH avec une nature invalide : refus (pas de nettoyage silencieux en « sans nature »)", pInv.status === 400);
-    await s.call(`/api/invoices/${idS}`, { method: "PATCH", body: doc({ status: "cancelled" }) });
+    // Émise après ses corrections : elle prend le numéro qui suit la
+    // dernière facture émise, les refus et le brouillon n'en ont consommé aucun.
+    const suivanteEmise = await s.call(`/api/invoices/${idS}`, { method: "PATCH", body: doc({ status: "sent" }) });
+    const numSuiv = Number(String(suivanteEmise.body?.invoice?.invoice_number ?? "").split("-").pop());
+    verifier("les refus n'ont pas consommé de numéro (numérotation continue)", numSuiv === Number(derniere.split("-").pop()) + 1, `${derniere} puis ${suivanteEmise.body?.invoice?.invoice_number}`);
   }
 
   console.log("── 3 ter. Factures récurrentes ────────────────────────────────");
@@ -150,10 +159,10 @@ async function xmlDuPdf(cookie: string, id: string): Promise<string> {
   verifier("modèle récurrent avec nature : créé, nature gardée", recOk.status === 201 && recOk.body?.recurring?.items?.[0]?.nature === "services", `HTTP ${recOk.status}`);
   if (recOk.body?.recurring?.id) await s.call(`/api/recurring?id=${recOk.body.recurring.id}`, { method: "DELETE" });
 
-  console.log("── 4. FEC client (2024) ───────────────────────────────────────");
-  const r = await fetch(`${BASE}/api/export/fec?year=2024`, { headers: { cookie: s.cookie } });
+  console.log("── 4. FEC client (année en cours) ───────────────────────────────────────");
+  const r = await fetch(`${BASE}/api/export/fec?year=${AN}`, { headers: { cookie: s.cookie } });
   const fec = await r.text();
-  verifier("FEC 2024 téléchargé", r.ok, `HTTP ${r.status} ${fec.slice(0, 120)}`);
+  verifier("FEC de l'année téléchargé", r.ok, `HTTP ${r.status} ${fec.slice(0, 120)}`);
   const L = fec.split("\r\n").slice(1).filter(Boolean).map((l) => l.split("\t"));
   const nb = (x: string) => Number((x || "0").replace(",", "."));
   const surPiece = (numero: string, compte: string, col: 11 | 12) =>
@@ -173,8 +182,8 @@ async function xmlDuPdf(cookie: string, id: string): Promise<string> {
   for (const c of L) parEcr.set(c[2], (parEcr.get(c[2]) ?? 0) + nb(c[11]) - nb(c[12]));
   verifier("FEC : chaque écriture équilibrée", [...parEcr.values()].every((v) => Math.abs(v) < 0.005));
 
-  console.log("── 5. Livre des recettes (CSV de l'écran, 2024) ───────────────");
-  const lr = await fetch(`${BASE}/api/export/livre-recettes?annee=2024`, { headers: { cookie: s.cookie } });
+  console.log("── 5. Livre des recettes (CSV de l'écran, année en cours) ───────────────");
+  const lr = await fetch(`${BASE}/api/export/livre-recettes?annee=${AN}`, { headers: { cookie: s.cookie } });
   const csv = (await lr.text()).replace(/^﻿/, "");
   // Champs entre guillemets : la nature contient des « ; ».
   const champs = (l: string) => {

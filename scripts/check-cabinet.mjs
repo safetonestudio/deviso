@@ -144,7 +144,7 @@ contreEpreuve("une page admin sans contrôle d'accès", litEnAdmin("const a = cr
   const detecte = (s) =>
     /export function trousNumerotation/.test(s) &&
     /for \(let i = min; i <= max; i\+\+\) if \(!set\.has\(i\)\)/.test(s) &&
-    /trousNumerotation\(emises\)/.test(s) &&
+    /trousNumerotation\(toutes\)/.test(s) &&
     /Trou de num/.test(s);
   exige("anomalies, trous de numérotation interieurs détectés", detecte(synth), "la continuité de la numérotation est une obligation légale, un trou est la première chose qu'un comptable cherche");
   contreEpreuve("une détection sans parcours des numéros manquants", !detecte(synth.replace("for (let i = min; i <= max; i++)", "for (let i = min; i < min; i++)")));

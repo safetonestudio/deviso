@@ -47,6 +47,9 @@ const facture = await s.call("/api/invoices", {
 });
 const id = facture.body?.invoice?.id;
 verifier("la facture de test est créée", facture.status === 201, `HTTP ${facture.status}`);
+// Un brouillon n'a pas de Factur-X (01/12/2026) : on émet avant de télécharger.
+const emise = await s.call(`/api/invoices/${id}`, { method: "PATCH", body: doc({ status: "sent" }) });
+verifier("la facture de test est émise (numérotée)", emise.status === 200 && !!emise.body?.invoice?.invoice_number, `HTTP ${emise.status}`);
 
 // Téléchargement binaire : on n'utilise pas `s.call`, qui lit en texte.
 const res = await fetch(`${BASE}/api/invoices/${id}/download`, { headers: { cookie: s.cookie } });

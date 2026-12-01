@@ -337,9 +337,9 @@ export function InvoicePDF({ invoice, accentColor, paymentInfo, linkedInvoiceNum
   return DocumentPDF({
     c,
     meta: {
-      title: `Facture ${invoice.invoice_number}`,
+      title: `Facture ${invoice.invoice_number ?? "(brouillon)"}`,
       author: invoice.seller_company || invoice.seller_name || "Deviso",
-      subject: `Facture ${invoice.invoice_number}, ${invoice.client_company || invoice.client_name || ""}`,
+      subject: `Facture ${invoice.invoice_number ?? "(brouillon)"}, ${invoice.client_company || invoice.client_name || ""}`,
       producer: "Deviso Factur-X Generator",
     },
   });

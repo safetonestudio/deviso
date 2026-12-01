@@ -257,11 +257,12 @@ export function Retour({ ton = "neutre", children }: { ton?: Ton; children: Reac
 
 /** Suppression : discrète, en bas, avec confirmation en deux temps. */
 export function ZoneSuppression({
-  libelle, onConfirmer, enCours,
+  libelle, onConfirmer, enCours, question = "Supprimer définitivement ?",
 }: {
   libelle: string;
   onConfirmer: () => void;
   enCours: boolean;
+  question?: string;
 }) {
   const [confirmer, setConfirmer] = useState(false);
   if (!confirmer) {
@@ -277,7 +278,7 @@ export function ZoneSuppression({
   }
   return (
     <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 space-y-2">
-      <p className="text-xs text-red-400 font-medium">Supprimer définitivement ?</p>
+      <p className="text-xs text-red-400 font-medium">{question}</p>
       <div className="flex gap-2">
         <button
           type="button"

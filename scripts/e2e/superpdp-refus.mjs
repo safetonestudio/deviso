@@ -88,7 +88,8 @@ console.log(`   émetteur : Burger Queen · destinataire : ${process.env.E2E_REF
 console.log("");
 
 // ── L'émetteur émet une vraie facture vers la ligne du destinataire ──────────
-const numero = `REFUS-E2E-${Date.now()}`;
+// Le numéro est attribué à l'émission par la base (01/12/2026) : lu après le PATCH.
+let numero = null;
 const cre = await emetteur("/api/invoices", { method: "POST", body: doc({
   seller_company: "Burger Queen", seller_siren: SIREN_PARTAGE,
   seller_street: "809 avenue du Languedoc", seller_postcode: "12100", seller_city: "Millau",
@@ -98,13 +99,15 @@ const cre = await emetteur("/api/invoices", { method: "POST", body: doc({
   items: [{ description: "Prestation refus fr:210", quantity: 1, unit: "forfait", unit_price: 100, total: 100, nature: "services" }],
   total_ht: 100, tva_rate: 20, total_ttc: 120,
   issue_date: jour(0), due_date: jour(30), type_code: "380", invoice_type: "standard",
-  payment_terms: "30 jours net", operation_category: "services", invoice_number: numero,
+  payment_terms: "30 jours net", operation_category: "services",
 })});
 const idEmise = cre.body?.invoice?.id;
 verifier("l'émetteur crée une facture pour le destinataire", cre.status === 201 && Boolean(idEmise), `HTTP ${cre.status} ${doc(cre.body).slice(0, 160)}`);
 
 if (idEmise) {
-  await emetteur(`/api/invoices/${idEmise}`, { method: "PATCH", body: doc({ status: "sent" }) });
+  const emis = await emetteur(`/api/invoices/${idEmise}`, { method: "PATCH", body: doc({ status: "sent" }) });
+  numero = emis.body?.invoice?.invoice_number ?? null;
+  verifier("la facture émise a reçu son numéro", Boolean(numero), `HTTP ${emis.status}`);
   const em = await emetteur(`/api/superpdp/invoices/${idEmise}/emettre`, { method: "POST" });
   verifier("elle est transmise à la ligne d'annuaire du destinataire", em.status === 200 && em.body?.emise === true, `HTTP ${em.status} ${doc(em.body).slice(0, 200)}`);
 }

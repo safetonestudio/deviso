@@ -9,6 +9,10 @@ import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire, exigerActe } from "@/lib/droits";
 import { envoyerEncaissementPdp } from "@/lib/superpdp-encaissement";
 import { estModeReglement } from "@/lib/recettes";
+import {
+  estDocumentLieNonEmis, MESSAGE_DOCUMENT_LIE_NON_EMIS,
+  estPaiementAvantEmission, MESSAGE_PAIEMENT_AVANT_EMISSION,
+} from "@/lib/numerotation";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -152,7 +156,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   // (recalcul des totaux).
   const { data: current } = await supabase
     .from("invoices")
-    .select("status, invoice_number, items, tva_rate, superpdp_invoice_id, chorus_pro_ref")
+    .select("status, invoice_number, issue_date, invoice_type, items, tva_rate, superpdp_invoice_id, chorus_pro_ref")
     .eq("id", id)
     .eq("user_id", workspaceId)
     .single();
@@ -201,6 +205,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       { status: 409 }
     );
   }
+  // Une facture annulée garde son numéro dans la série : elle ne revient pas en
+  // circulation (même règle en base).
+  if (current?.status === "cancelled" && typeof body.status === "string" && body.status !== "cancelled") {
+    return NextResponse.json(
+      {
+        error: "FACTURE_ANNULEE",
+        message: "Une facture annulée ne revient pas en circulation. Créez une nouvelle facture.",
+      },
+      { status: 409 }
+    );
+  }
   if (factureFigee && body.status === "draft") {
     return NextResponse.json(
       {
@@ -208,6 +223,20 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         message:
           "Cette facture a été émise : elle ne peut pas " +
           "redevenir un brouillon. Pour la corriger, créez un avoir.",
+      },
+      { status: 409 }
+    );
+  }
+  // Brouillon déjà numéroté : sa date d'émission et son type (donc sa série)
+  // sont fixés avec le numéro, sinon la chronologie de la série se brise.
+  if (current?.invoice_number && (
+    ("issue_date" in safeUpdate && safeUpdate.issue_date !== current.issue_date) ||
+    ("invoice_type" in safeUpdate && safeUpdate.invoice_type !== current.invoice_type)
+  )) {
+    return NextResponse.json(
+      {
+        error: "NUMERO_ATTRIBUE",
+        message: `Ce brouillon porte déjà le numéro ${current.invoice_number} : sa date et son type sont fixés avec lui.`,
       },
       { status: 409 }
     );
@@ -255,6 +284,16 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     .select()
     .maybeSingle();
 
+  // Émission refusée par la base : facture de solde ou avoir dont le document
+  // référencé n'est pas encore émis (lib/numerotation.ts).
+  if (error && estDocumentLieNonEmis(error.message)) {
+    return NextResponse.json({ error: MESSAGE_DOCUMENT_LIE_NON_EMIS, message: MESSAGE_DOCUMENT_LIE_NON_EMIS }, { status: 409 });
+  }
+  // Encaissement daté d'avant l'émission (la date d'émission peut avoir été
+  // ramenée à aujourd'hui par la base).
+  if (error && estPaiementAvantEmission(error.message)) {
+    return NextResponse.json({ error: MESSAGE_PAIEMENT_AVANT_EMISSION, message: MESSAGE_PAIEMENT_AVANT_EMISSION }, { status: 409 });
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   // Aucune ligne touchée : la facture n'existe pas, ou elle n'appartient pas à
@@ -348,7 +387,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   // (art. 242 nonies A). La voie légale est l'avoir.
   const { data: facture } = await supabase
     .from("invoices")
-    .select("status, superpdp_invoice_id, chorus_pro_ref, chorus_pro_depot_debute_at, superpdp_emission_debutee_at")
+    .select("status, invoice_number, superpdp_invoice_id, chorus_pro_ref, chorus_pro_depot_debute_at, superpdp_emission_debutee_at")
     .eq("id", id)
     .eq("user_id", workspaceId)
     .maybeSingle();
@@ -373,6 +412,19 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   if (facture && (facture.status !== "draft" || facture.chorus_pro_ref)) {
     return NextResponse.json(
       { error: "FACTURE_FIGEE", message: "Une facture émise ne se supprime pas. Établissez un avoir." },
+      { status: 409 }
+    );
+  }
+
+  // Un brouillon qui a déjà reçu son numéro (envoi par e-mail interrompu) ne
+  // se supprime plus : le numéro est sorti, sa disparition serait un trou.
+  // Il s'annule (PATCH status « cancelled »). Même règle en base.
+  if (facture?.invoice_number) {
+    return NextResponse.json(
+      {
+        error: "NUMERO_ATTRIBUE",
+        message: `Ce brouillon a déjà reçu le numéro ${facture.invoice_number} : le supprimer laisserait un trou dans la numérotation. Annulez-le, ou envoyez-le.`,
+      },
       { status: 409 }
     );
   }

@@ -6,7 +6,6 @@ import { generateFacturXPdf, facturxFilename } from "@/lib/facturx";
 import { resend } from "@/lib/resend";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { cronAutorise } from "@/lib/cron-auth";
-import { numeroDocument } from "@/lib/numerotation";
 import { resoudreCategorieModele } from "@/lib/nature-operation";
 import { canName } from "@/lib/plans";
 import { expediteur } from "@/lib/expediteur";
@@ -175,30 +174,17 @@ export async function GET(req: NextRequest) {
       continue;
     }
 
-    // Le numéro est tiré APRÈS la réservation (revue du 29/11/2026) : tiré
-    // avant, une exécution concurrente qui perdait la réservation l'avait déjà
-    // consommé, et la séquence gardait un trou définitif. Si la numérotation
-    // échoue ici, aucun numéro n'est sorti : on rend l'échéance (sous condition
-    // qu'elle n'ait pas rebougé) pour qu'elle repasse demain.
-    let number: string;
-    try {
-      number = await numeroDocument(supabase, rec.user_id, "standard");
-    } catch (err) {
-      console.error(`[cron/recurring] ${rec.id} : numérotation indisponible, échéance rendue`, err);
-      await supabase
-        .from("recurring_invoices")
-        .update({ next_billing_date: rec.next_billing_date })
-        .eq("id", rec.id)
-        .eq("next_billing_date", next_billing_date);
-      continue;
-    }
+    // Pas de tirage de numéro ici (01/12/2026) : la BASE numérote la facture
+    // à l'insertion si elle part « envoyée », dans la même transaction. Un
+    // échec d'insertion n'emporte donc plus aucun numéro, et le brouillon
+    // (modèle sans e-mail client) n'en prend pas : il sera numéroté à son
+    // émission, comme tout brouillon.
 
     // Créer la facture
     const { data: invoice, error: invoiceError } = await supabase
       .from("invoices")
       .insert({
         user_id: rec.user_id,
-        invoice_number: number,
         client_name: rec.client_name,
         client_email: rec.client_email,
         client_company: rec.client_company,
@@ -225,17 +211,21 @@ export async function GET(req: NextRequest) {
       .single();
 
     if (invoiceError || !invoice) {
-      // L'échéance a déjà avancé (réservation atomique plus haut) : sur échec
-      // d'insertion, la facture du mois n'est PAS rattrapée et le numéro tiré
-      // est perdu (trou). On ne peut pas l'éviter sans risquer un doublon, mais
-      // on le TRACE, sinon un mois manquant passe totalement inaperçu.
+      // Aucun numéro n'est sorti (la numérotation est dans la transaction de
+      // l'insertion) : on rend l'échéance, sous condition qu'elle n'ait pas
+      // rebougé, pour que la facture du mois soit retentée demain.
       console.error(
-        `[cron/recurring] facture récurrente NON créée pour ${rec.id} (client ${rec.client_name}) : ` +
-          `échéance avancée, numéro perdu, mois sauté.`,
+        `[cron/recurring] facture récurrente NON créée pour ${rec.id} (client ${rec.client_name}) : échéance rendue.`,
         invoiceError
       );
+      await supabase
+        .from("recurring_invoices")
+        .update({ next_billing_date: rec.next_billing_date })
+        .eq("id", rec.id)
+        .eq("next_billing_date", next_billing_date);
       continue;
     }
+    const number = invoice.invoice_number ?? "";
 
     // Envoyer l'email si client_email défini
     if (rec.client_email) {
@@ -260,8 +250,10 @@ export async function GET(req: NextRequest) {
         const senderName = profile.company_name || profile.full_name || "Votre prestataire";
         const brand = accentColor || "#4f46e5";
 
-        const dueDateFormatted = due_date
-          ? new Date(due_date).toLocaleDateString("fr-FR", { day: "2-digit", month: "long", year: "numeric" })
+        // L'échéance relue de la base : elle a pu être décalée à l'émission
+        // (chronologie de la numérotation), la variable locale serait périmée.
+        const dueDateFormatted = invoice.due_date
+          ? new Date(invoice.due_date).toLocaleDateString("fr-FR", { day: "2-digit", month: "long", year: "numeric" })
           : null;
 
         const html = buildInvoiceEmail({ clientName, senderName, invoiceNumber: number, amount, brand, dueDate: dueDateFormatted, plan: profile?.plan ?? null });
@@ -290,7 +282,8 @@ export async function GET(req: NextRequest) {
         // s'énervait : le `catch` d'origine était vide, il n'écrivait même pas
         // dans les journaux.
         console.error(
-          `[cron/recurring] facture ${number} créée mais NON envoyée à ${rec.client_email} :`,
+          `[cron/recurring] facture ${number} créée mais NON envoyée à ${rec.client_email} : ` +
+            "elle repasse en brouillon numéroté, non supprimable, à renvoyer ou à annuler :",
           err
         );
         await supabase.from("invoices").update({ status: "draft" }).eq("id", invoice.id);

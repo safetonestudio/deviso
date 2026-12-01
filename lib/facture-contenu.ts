@@ -96,7 +96,7 @@ export type PdfLang = "fr" | "en";
  */
 export const LABELS: Record<PdfLang, {
   titleFacture: string; titleAcompte: string; titleSolde: string; titleAvoir: string;
-  numberPrefix: string; issuedOn: string; dueOn: string;
+  numberPrefix: string; draftNumber: string; issuedOn: string; dueOn: string;
   from: string; billTo: string; vatNo: string;
   colDesc: string; colQty: string; colUnit: string; colPrice: string; colTotal: string;
   subtotal: string; vatNotApplicable: string; vatRate: string;
@@ -106,7 +106,7 @@ export const LABELS: Record<PdfLang, {
 }> = {
   fr: {
     titleFacture: "FACTURE", titleAcompte: "FACTURE D'ACOMPTE", titleSolde: "FACTURE DE SOLDE", titleAvoir: "AVOIR",
-    numberPrefix: "N°", issuedOn: "Émise le", dueOn: "Échéance le",
+    numberPrefix: "N°", draftNumber: "BROUILLON · numéro attribué à l'émission", issuedOn: "Émise le", dueOn: "Échéance le",
     from: "Émetteur", billTo: "Destinataire", vatNo: "N° TVA",
     colDesc: "Prestation", colQty: "Qté", colUnit: "Unité", colPrice: "P.U. HT", colTotal: "Total HT",
     subtotal: "Total HT", vatNotApplicable: "TVA non applicable", vatRate: "TVA",
@@ -117,7 +117,7 @@ export const LABELS: Record<PdfLang, {
   },
   en: {
     titleFacture: "INVOICE", titleAcompte: "DEPOSIT INVOICE", titleSolde: "BALANCE INVOICE", titleAvoir: "CREDIT NOTE",
-    numberPrefix: "No.", issuedOn: "Issued on", dueOn: "Due on",
+    numberPrefix: "No.", draftNumber: "DRAFT · number assigned on issue", issuedOn: "Issued on", dueOn: "Due on",
     from: "From", billTo: "Bill to", vatNo: "VAT No.",
     colDesc: "Description", colQty: "Qty", colUnit: "Unit", colPrice: "Unit price", colTotal: "Amount",
     subtotal: "Subtotal", vatNotApplicable: "VAT not applicable", vatRate: "VAT",
@@ -356,7 +356,8 @@ export function contenuFacture(
     t,
     title,
     sousTitre: invoice.seller_company || invoice.seller_name || "",
-    numero: `${t.numberPrefix} ${invoice.invoice_number}`,
+    // Un brouillon n'a pas de numéro (attribué à l'émission, 01/12/2026).
+    numero: invoice.invoice_number ? `${t.numberPrefix} ${invoice.invoice_number}` : t.draftNumber,
     dates: [
       `${t.issuedOn} ${fmtDateDoc(invoice.issue_date, dateLocale)}`,
       ...(invoice.due_date ? [`${t.dueOn} ${fmtDateDoc(invoice.due_date, dateLocale)}`] : []),

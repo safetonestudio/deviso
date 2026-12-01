@@ -121,9 +121,11 @@ const solde = await creerFacture("solde", { linked_invoice_id: acompte.body?.inv
 verifier("« Factures acompte et solde », les trois types se créent",
   [std, acompte, solde].every((r) => r.status === 201),
   `${std.status}/${acompte.status}/${solde.status}`);
+// Le numéro naît à l'émission (01/12/2026) : on émet l'acompte pour le lire.
+const acompteEmis = await s.call(`/api/invoices/${acompte.body?.invoice?.id}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
 verifier("l'acompte suit une numérotation indépendante",
-  acompte.body?.invoice?.invoice_number?.startsWith("AC-"),
-  `numéro ${acompte.body?.invoice?.invoice_number}`);
+  acompte.body?.invoice?.invoice_number == null && acompteEmis.body?.invoice?.invoice_number?.startsWith("AC-"),
+  `création ${acompte.body?.invoice?.invoice_number}, émission ${acompteEmis.body?.invoice?.invoice_number}`);
 
 const recur = await s.call("/api/recurring", {
   method: "POST",

@@ -167,8 +167,12 @@ const RE_NUMERO = /^(\d{4})-(\d+)$/;
 export function trousNumerotation(factures: FactureCabinet[]): { annee: number; manquants: number[] }[] {
   const parAn = new Map<number, Set<number>>();
   for (const f of factures) {
-    if (!estEmise(f)) continue;
-    const m = f.invoice_number?.match(RE_NUMERO);
+    // Tout document NUMÉROTÉ occupe son numéro, quel que soit son statut
+    // (01/12/2026) : depuis que le numéro est attribué à l'émission, un
+    // brouillon numéroté (envoi interrompu) ou annulé reste dans la série. Ne
+    // compter que les factures émises le ferait passer pour un trou.
+    if (!f.invoice_number) continue;
+    const m = f.invoice_number.match(RE_NUMERO);
     if (!m) continue;
     const an = Number(m[1]);
     if (!parAn.has(an)) parAn.set(an, new Set());
@@ -357,7 +361,7 @@ export async function syntheseDossiers(
         libelle: `${pluriel(encaissementManquant.length, "facture")} ${accord(encaissementManquant.length, "payée")} sans statut « encaissée » transmis à la plateforme`,
       });
     }
-    const trous = trousNumerotation(emises);
+    const trous = trousNumerotation(toutes);
     const totalTrous = trous.reduce((n, t) => n + t.manquants.length, 0);
     if (totalTrous > 0) {
       const fmt = (t: { annee: number; manquants: number[] }) =>

@@ -101,7 +101,9 @@ export async function POST(
       { status: 409 }
     );
 
-  if (!invoice.invoice_number)
+  // Le numéro est attribué à l'émission : un brouillon peut en porter un (envoi
+  // par e-mail échoué), seul le statut dit si la facture est émise.
+  if (invoice.status !== "sent" && invoice.status !== "paid")
     return NextResponse.json({ error: "Un brouillon ne peut pas être déposé : finalise d'abord la facture." }, { status: 422 });
 
   // Le compte technique Chorus Pro de l'ESPACE, pas celui du collaborateur :

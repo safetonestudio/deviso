@@ -21,7 +21,7 @@ export interface CRMProposal {
 
 export interface CRMInvoice {
   id: string;
-  invoice_number: string;
+  invoice_number: string | null;
   client_name: string | null;
   client_email: string | null;
   client_company: string | null;
@@ -181,7 +181,7 @@ export function ClientCarte({
                   className="flex items-center justify-between p-3 rounded-lg border border-ds-border hover:border-indigo-500/30 hover:bg-indigo-500/5 transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-ink truncate">{inv.invoice_number}</div>
+                    <div className="text-sm font-medium text-ink truncate">{inv.invoice_number ?? "Brouillon"}</div>
                     <div className="text-xs text-gray-500">{dateMoisCourt(inv.created_at)}</div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

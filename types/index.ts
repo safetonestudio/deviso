@@ -160,7 +160,9 @@ export interface Invoice {
   id: string;
   user_id: string;
   proposal_id: string | null;
-  invoice_number: string;
+  // null tant que la facture est un brouillon : le numéro est attribué par la
+  // base à l'émission (supabase/migrations/20261201b_numero_a_l_emission.sql).
+  invoice_number: string | null;
 
   client_name: string | null;
   client_email: string | null;

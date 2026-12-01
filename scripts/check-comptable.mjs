@@ -139,21 +139,26 @@ contreEpreuve("séparateur CSV", csvVirgule, 'const csv = BOM + [h, ...rows.map(
   );
 }
 
-// ── 4. Numérotation : aucun repli, nulle part ───────────────────────────────
+// ── 4. Numérotation : aucun repli, et c'est la base qui numérote ────────────
+// Depuis le 01/12/2026 le numéro est attribué à l'émission par la base
+// (supabase/migrations/20261201b_numero_a_l_emission.sql). Une création qui
+// écrit elle-même `invoice_number` réintroduirait le numéro tiré à la création
+// du brouillon, donc le trou laissé par sa suppression.
 {
-  const repli = (src) => /\|\|\s*`?\$?\{?new Date\(\)\.getFullYear\(\)\}?[^`]*`/.test(src) && /invoice_number|number =/.test(src);
-  const src = lire("app/api/cron/recurring/route.ts");
-  exige(
-    "factures récurrentes, pas de numéro de repli",
-    !/`\$\{new Date\(\)\.getFullYear\(\)\}-REC`/.test(src) && /numeroDocument/.test(src),
-    "toutes les factures récurrentes de tous les comptes auraient pris le numéro « 2026-REC », en doublon et hors norme (art. 242 nonies A du CGI)",
-  );
-  contreEpreuve(
-    "numéro de repli",
-    (s) => /`\$\{new Date\(\)\.getFullYear\(\)\}-REC`/.test(s),
-    "const number = invoiceNumber || `${new Date().getFullYear()}-REC`;",
-  );
-  void repli;
+  const ecritNumero = (src) => /invoice_number\s*:\s*(?!null)[\w`"']/.test(src);
+  for (const f of ["app/api/cron/recurring/route.ts", "app/api/invoices/route.ts", "app/api/invoices/[id]/avoir/route.ts"]) {
+    const src = lire(f);
+    exige(
+      `${f} : pas de numéro choisi par l'application`,
+      !/`\$\{new Date\(\)\.getFullYear\(\)\}-REC`/.test(src) && !ecritNumero(src),
+      "le numéro naît à l'émission, en base ; écrit à la création, il laisse un trou quand le brouillon est supprimé (art. 242 nonies A du CGI)",
+    );
+  }
+  contreEpreuve("numéro de repli", (s) => /`\$\{new Date\(\)\.getFullYear\(\)\}-REC`/.test(s), "const number = invoiceNumber || `${new Date().getFullYear()}-REC`;");
+  contreEpreuve("numéro écrit à la création", ecritNumero, "      invoice_number: number,");
+  const lib = lire("lib/numerotation.ts");
+  exige("numérotation : l'émission par e-mail passe par officialiser_facture", /officialiser_facture/.test(lib) && /officialiserFacture/.test(lire("app/api/invoices/[id]/send-email/route.ts")),
+    "le PDF joint à l'e-mail porterait « brouillon » au lieu du numéro");
 }
 
 // ── 5. Avoirs et chiffre d'affaires ─────────────────────────────────────────

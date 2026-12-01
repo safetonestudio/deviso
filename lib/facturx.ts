@@ -34,6 +34,14 @@ import type { ReactElement } from "react";
  * qui était le mauvais.
  */
 export async function generateFacturXPdf(invoice: Invoice, accentColor?: string | Habillage | null, paymentInfo?: PaymentInfo, linkedInvoiceNumber?: string | null, linkedInvoiceDate?: string | null, chorus?: { siretDestinataire: string } | null): Promise<Buffer> {
+  // Un Factur-X est une facture : sans numéro (brouillon, 01/12/2026, le numéro
+  // est attribué à l'émission) il n'en existe pas. Le XML porterait un BT-1
+  // vide, refusé par toute plateforme. L'aperçu d'un brouillon passe par
+  // generateApercuBrouillonPdf, qui ne joint aucun XML.
+  if (!invoice.invoice_number) {
+    throw new Error("Facture sans numéro : un brouillon n'a pas de Factur-X, émettez-la d'abord.");
+  }
+  const numero = invoice.invoice_number;
   // 1. Génération du PDF visuel (React PDF → Buffer)
   const pdfBuffer = await renderToBuffer(
     React.createElement(InvoicePDF, { invoice, accentColor, paymentInfo, linkedInvoiceNumber }) as ReactElement<React.ComponentProps<typeof Document>>
@@ -64,7 +72,7 @@ export async function generateFacturXPdf(invoice: Invoice, accentColor?: string 
   );
   pdfDoc.setCreator("Deviso, getdeviso.fr");
   pdfDoc.setProducer("Deviso Factur-X Generator");
-  pdfDoc.setKeywords(["Factur-X", "EN 16931", "Invoice", invoice.invoice_number]);
+  pdfDoc.setKeywords(["Factur-X", "EN 16931", "Invoice", numero]);
 
   // 6. Exigences PDF/A-3 (archivage long terme) :
   //    - le fichier joint doit être référencé depuis /AF du catalogue
@@ -271,7 +279,7 @@ function setFacturXXmpMetadata(pdfDoc: PDFDocument, invoice: Invoice): void {
       <xmp:ModifyDate>${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}</xmp:ModifyDate>
     </rdf:Description>
     <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
-      <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Facture ${esc(invoice.invoice_number)}</rdf:li></rdf:Alt></dc:title>
+      <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Facture ${esc(invoice.invoice_number ?? "")}</rdf:li></rdf:Alt></dc:title>
       <dc:creator><rdf:Seq><rdf:li>${esc(invoice.seller_company || invoice.seller_name || "Deviso")}</rdf:li></rdf:Seq></dc:creator>
     </rdf:Description>
     <rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">
@@ -316,6 +324,16 @@ function setFacturXXmpMetadata(pdfDoc: PDFDocument, invoice: Invoice): void {
 }
 
 /**
+ * Aperçu d'un brouillon : le PDF visuel seul, marqué « brouillon », sans XML
+ * Factur-X (il n'a pas de numéro, il n'est pas encore une facture).
+ */
+export async function generateApercuBrouillonPdf(invoice: Invoice, accentColor?: string | Habillage | null, paymentInfo?: PaymentInfo, linkedInvoiceNumber?: string | null): Promise<Buffer> {
+  return renderToBuffer(
+    React.createElement(InvoicePDF, { invoice, accentColor, paymentInfo, linkedInvoiceNumber }) as ReactElement<React.ComponentProps<typeof Document>>
+  );
+}
+
+/**
  * Nom de fichier conventionnel pour une facture Factur-X
  * ex: "factur-x_2026-001_MARTIN.pdf"
  */
@@ -324,5 +342,5 @@ export function facturxFilename(invoice: Invoice): string {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "_")
     .slice(0, 20);
-  return `factur-x_${invoice.invoice_number}_${clientSlug}.pdf`;
+  return invoice.invoice_number ? `factur-x_${invoice.invoice_number}_${clientSlug}.pdf` : `brouillon_${clientSlug}.pdf`;
 }

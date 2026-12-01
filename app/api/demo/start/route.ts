@@ -844,9 +844,10 @@ async function seedDemoData(userId: string): Promise<string[]> {
       created_at: tsAgo(10), updated_at: tsAgo(10),
     },
     // ── Juin 2026, brouillon maintenance récurrente ──────────────────────
+    // Sans numéro : un brouillon n'en reçoit qu'à l'émission (01/12/2026).
     {
       user_id: userId,
-      invoice_number: "FAC-2026-009",
+      invoice_number: null,
       ...seller,
       client_name: "Lucas Petit",
       client_email: "hello@startupx.io",
@@ -882,7 +883,7 @@ async function seedDemoData(userId: string): Promise<string[]> {
   // signalee a Sentry (et renvoyee a test:demo), au lieu d etre decouverte a l oeil.
   const ecartsDemo = facturesDemo.flatMap((fac) => {
     const m = manquesPourEmission(fac);
-    return m.length ? [`${fac.invoice_number} : ${m.join(", ")}`] : [];
+    return m.length ? [`${fac.invoice_number ?? "brouillon"} : ${m.join(", ")}`] : [];
   });
   if (ecartsDemo.length) {
     Sentry.captureMessage("Demo desynchronisee des regles de transmission", { level: "warning", extra: { ecartsDemo } });

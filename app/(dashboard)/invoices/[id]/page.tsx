@@ -291,8 +291,12 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
     const data = await res.json();
     if (res.ok) {
       setMessageEnvoi({ ton: "succes", texte: `Facture envoyée à ${inv.client_email}.` });
-      setInv((prev) => prev.status === "draft" ? { ...prev, status: "sent" } : prev);
+      // La facture revient numérotée (numéro attribué à l'émission).
+      if (data.invoice) setInv((prev) => ({ ...prev, ...data.invoice }));
+      else setInv((prev) => prev.status === "draft" ? { ...prev, status: "sent" } : prev);
     } else {
+      // Envoi échoué après numérotation : le brouillon porte son numéro.
+      if (data.invoice) setInv((prev) => ({ ...prev, ...data.invoice }));
       setMessageEnvoi({ ton: "danger", texte: data.error || "Erreur lors de l'envoi" });
     }
     setSendingEmail(false);
@@ -344,6 +348,19 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
     setDeleting(true);
     await fetch(`/api/invoices/${id}`, { method: "DELETE" });
     router.push("/invoices");
+  }
+
+  async function handleAnnulerNumerotee() {
+    setDeleting(true);
+    const res = await fetch(`/api/invoices/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "cancelled" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.invoice) setInv((prev) => ({ ...prev, ...data.invoice }));
+    else alert(data.message || data.error || "Annulation impossible");
+    setDeleting(false);
   }
 
   async function handlePasEncore() {
@@ -608,7 +625,14 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
       }
       // Seul un brouillon se supprime : une facture émise se corrige par un avoir
       // (même règle dans la route et en base).
-      danger={!isMember && inv.status === "draft" && !inv.superpdp_invoice_id && !inv.chorus_pro_ref ? <ZoneSuppression libelle={estAvoir ? "Supprimer l'avoir" : "Supprimer la facture"} onConfirmer={handleDelete} enCours={deleting} /> : undefined}
+      danger={!isMember && inv.status === "draft" && !inv.superpdp_invoice_id && !inv.chorus_pro_ref ? (
+        // Un brouillon qui a déjà reçu son numéro (envoi interrompu) ne se
+        // supprime plus : ce serait un trou dans la série. Il s'annule, et son
+        // numéro reste visible, marqué annulé.
+        inv.invoice_number
+          ? <ZoneSuppression libelle={`Annuler ${estAvoir ? "l'avoir" : "la facture"} ${inv.invoice_number}`} question="Son numéro restera dans la série, marqué annulé. Confirmer ?" onConfirmer={handleAnnulerNumerotee} enCours={deleting} />
+          : <ZoneSuppression libelle={estAvoir ? "Supprimer l'avoir" : "Supprimer la facture"} onConfirmer={handleDelete} enCours={deleting} />
+      ) : undefined}
     />
   );
 
@@ -858,7 +882,7 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
     <PageDocument
       avantPage={<GuidedTourBanner pageKey="invoices_detail" />}
       retour={{ href: "/invoices", libelle: "Toutes les factures" }}
-      titre={inv.client_company || inv.client_name || inv.invoice_number}
+      titre={inv.client_company || inv.client_name || inv.invoice_number || "Brouillon"}
       numero={inv.invoice_number}
       pastilles={pastilles}
       dates={dates}
@@ -867,8 +891,11 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
       feuille={
         feuille ? (
           <FeuilleDocument
-            contenu={contenuFacture(feuille.invoice, { accent: feuille.accentColor, modele: feuille.modele }, feuille.paymentInfo, feuille.linkedNumber)}
-            libelle={`Aperçu de la facture ${feuille.invoice.invoice_number}, identique au PDF`}
+            // Numéro, dates et statut suivent la page : ils naissent à
+            // l'émission (01/12/2026), l'aperçu chargé avant serait resté
+            // « brouillon » jusqu'au rechargement.
+            contenu={contenuFacture({ ...feuille.invoice, invoice_number: inv.invoice_number, issue_date: inv.issue_date, due_date: inv.due_date, status: inv.status }, { accent: feuille.accentColor, modele: feuille.modele }, feuille.paymentInfo, feuille.linkedNumber)}
+            libelle={inv.invoice_number ? `Aperçu de la facture ${inv.invoice_number}, identique au PDF` : "Aperçu du brouillon, sans numéro tant qu'il n'est pas émis"}
           />
         ) : feuilleKo ? (
           <div className="carte p-6 text-sm text-gray-400">
