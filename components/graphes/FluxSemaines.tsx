@@ -32,7 +32,7 @@ export function FluxSemaines({ semaines }: FluxSemainesProps) {
 
   const W = Math.max(300, largeur);
   const etroit = W < 560;
-  const H = etroit ? 230 : 260;
+  const H = etroit ? 250 : 300;
   const L = etroit ? 54 : 62;
   const R = 8;
   const T = 46;
@@ -44,8 +44,12 @@ export function FluxSemaines({ semaines }: FluxSemainesProps) {
   const mid = L + nPassees * bw;
 
   const totaux = semaines.map((s) => s.encaisse + s.enRetard + s.attendu);
-  const ech = echelle(Math.max(300, ...totaux), 3, 1.1);
+  // Le haut de l'axe suit la plus grosse semaine au plus près (pas de 1, 2, 2,5 ou 5),
+  // pour que les barres occupent la hauteur quelle que soit l'activité.
+  const ech = echelle(Math.max(100, ...totaux), 4, 1.04);
   const y = (v: number) => ((H - T - B) * v) / ech.haut;
+  /** Hauteur dessinée : une semaine qui a rapporté quelque chose reste visible. */
+  const hBarre = (v: number) => Math.max(y(v), 4);
   const graduations = Array.from({ length: ech.n + 1 }, (_, i) => i * ech.pas);
 
   const encaisse = semaines.reduce((s, x) => s + x.encaisse, 0);
@@ -127,7 +131,7 @@ export function FluxSemaines({ semaines }: FluxSemainesProps) {
             <g key={s.debut}>
               {segments.map((seg, j) => {
                 if (!seg.v) return null;
-                const h = y(seg.v);
+                const h = hBarre(seg.v);
                 haut -= h;
                 return <path key={j} d={barre(x0, haut + 1, w, Math.max(h - 1, 1), 6)} fill={seg.fill} className="tb-pousse" style={{ animationDelay: `${i * 35}ms` }} />;
               })}

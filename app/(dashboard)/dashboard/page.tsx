@@ -218,8 +218,8 @@ export default async function DashboardPage() {
       <div className="tb-grille">
         {/* ── Chiffre d'affaires depuis le 1er janvier (titulaire) ── */}
         {!isMember && (
-          <section className="carte p-[18px] flex flex-col gap-3 min-w-0 tb-c8">
-            <div className="flex items-baseline justify-between gap-2.5 flex-wrap">
+          <section className="carte p-[18px] flex flex-col gap-3.5 min-w-0 tb-c8">
+            <div className="tb-entete flex items-baseline justify-between gap-2.5 flex-wrap">
               <h2 className="text-[14.5px] font-semibold text-ink">Votre chiffre d&apos;affaires depuis le 1er janvier</h2>
               <span className="text-[13px] text-gray-400">encaissé, hors taxes</span>
             </div>

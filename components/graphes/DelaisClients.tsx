@@ -2,18 +2,23 @@
 
 import { useRef, useState } from "react";
 import type { DelaiClient } from "@/lib/tableau-de-bord";
-import { Infobulle, Pastille, useLargeur, type LigneTip, type TipEtat } from "./outils";
+import { barreH, couleurClient, Infobulle, Pastille, useLargeur, type LigneTip, type TipEtat } from "./outils";
 
 export type DelaisClientsProps = {
   clients: DelaiClient[];
   /** Délai de paiement que vous accordez le plus souvent, en jours ; null : pas de repère. */
   delaiCourant: number | null;
+  /**
+   * Clients rangés comme dans « Qui fait votre chiffre d'affaires » : chacun garde
+   * la même couleur d'un graphique à l'autre.
+   */
+  ordreClients?: string[];
 };
 
 const jours = (n: number) => `${n} jour${n > 1 ? "s" : ""}`;
 
 /** En combien de jours chaque client vous paie, face à votre délai. */
-export function DelaisClients({ clients, delaiCourant }: DelaisClientsProps) {
+export function DelaisClients({ clients, delaiCourant, ordreClients = [] }: DelaisClientsProps) {
   const boite = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const largeur = useLargeur(boite, 620);
@@ -21,11 +26,16 @@ export function DelaisClients({ clients, delaiCourant }: DelaisClientsProps) {
 
   const W = Math.max(300, largeur);
   const etroit = W < 480;
-  const L = etroit ? 120 : 156;
-  const R = etroit ? 58 : 76;
+  // Colonne des noms, puis un écart, puis le cadre du graphique.
+  const NOMS = etroit ? 112 : 168;
+  const ECART = etroit ? 10 : 16;
+  const PAD = 12;
+  const L = NOMS + ECART + PAD;
+  const R = (etroit ? 58 : 76) + PAD;
   const row = 38;
-  const T = 28;
-  const H = clients.length * row + T + 22;
+  const T = 30;
+  const BAS = 22;
+  const H = clients.length * row + T + BAS;
   const plusGrand = Math.max(0, ...clients.map((c) => c.jours), delaiCourant ?? 0);
   const xMax = Math.max(60, Math.ceil(plusGrand / 15) * 15);
   const x = (d: number) => L + (d / xMax) * (W - L - R);
@@ -37,6 +47,16 @@ export function DelaisClients({ clients, delaiCourant }: DelaisClientsProps) {
 
   if (!clients.length) return <div className="tb-graphe" ref={boite} />;
 
+  const couleur = (nom: string, i: number) => {
+    const rang = ordreClients.indexOf(nom);
+    return couleurClient(rang >= 0 ? rang : ordreClients.length + i);
+  };
+
+  const cadreX = NOMS + ECART;
+  const cadreW = W - R + PAD - cadreX;
+  const hautCadre = T - 6;
+  const basCadre = H - BAS;
+
   function survole(i: number, cy: number) {
     const c = clients[i];
     const svg = svgRef.current;
@@ -44,7 +64,7 @@ export function DelaisClients({ clients, delaiCourant }: DelaisClientsProps) {
     const retard = c.retardMoyen !== null && c.retardMoyen > 0;
     const lignes: LigneTip[] = [
       { texte: c.client },
-      { texte: `en moyenne, sur ${c.factures} facture${c.factures > 1 ? "s" : ""}`, couleur: retard ? "var(--tb-warn)" : "var(--tb-s1)", valeur: jours(c.jours) },
+      { texte: `en moyenne, sur ${c.factures} facture${c.factures > 1 ? "s" : ""}`, couleur: couleur(c.client, i), valeur: jours(c.jours) },
     ];
     if (c.retardMoyen !== null) lignes.push({ texte: retard ? `${jours(Math.round(c.retardMoyen))} après l'échéance` : "dans les délais" });
     setTip({ x: x(c.jours) * k, y: (cy - 10) * k, lignes });
@@ -53,13 +73,15 @@ export function DelaisClients({ clients, delaiCourant }: DelaisClientsProps) {
   return (
     <div className="tb-graphe" ref={boite}>
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Délai moyen de paiement par client${delaiCourant !== null ? `, face à votre délai de ${jours(delaiCourant)}` : ""}`}>
+        {/* Cadre du graphique, séparé de la colonne des noms. */}
+        <rect x={cadreX} y={hautCadre} width={cadreW} height={basCadre - hautCadre} rx={10} fill="var(--tb-sunk)" stroke="var(--tb-line)" />
         {/* Bande « dans votre délai » de 0 au délai courant. */}
         {delaiCourant !== null && (
-          <rect x={x(0)} y={T - 4} width={x(delaiCourant) - x(0)} height={H - 22 - T + 4} rx={8} fill="color-mix(in srgb, var(--tb-s1) 10%, transparent)" />
+          <rect x={x(0)} y={hautCadre + 1} width={x(delaiCourant) - x(0)} height={basCadre - hautCadre - 2} fill="color-mix(in srgb, var(--tb-s1) 8%, transparent)" />
         )}
         {reperes.map((d) => (
           <g key={d}>
-            <line x1={x(d)} x2={x(d)} y1={T} y2={H - 22} stroke="var(--tb-grid)" />
+            <line x1={x(d)} x2={x(d)} y1={hautCadre + 1} y2={basCadre - 1} stroke="var(--tb-grid)" />
             <text x={x(d)} y={H - 6} textAnchor="middle">
               {d === xMax ? `${d} j` : String(d)}
             </text>
@@ -67,8 +89,8 @@ export function DelaisClients({ clients, delaiCourant }: DelaisClientsProps) {
         ))}
         {delaiCourant !== null && (
           <>
-            <line x1={x(delaiCourant)} x2={x(delaiCourant)} y1={T - 4} y2={H - 22} stroke="var(--tb-ink)" strokeWidth={1} opacity={0.35} />
-            <Pastille x={x(delaiCourant)} y={T - 12} texte={etroit ? `Votre délai : ${delaiCourant} j` : `Votre délai : ${jours(delaiCourant)}`} fond="var(--tb-ink)" encre="var(--tb-surface)" ancre="middle" />
+            <line x1={x(delaiCourant)} x2={x(delaiCourant)} y1={hautCadre} y2={basCadre} stroke="var(--tb-ink)" strokeWidth={1} opacity={0.35} />
+            <Pastille x={x(delaiCourant)} y={hautCadre - 8} texte={etroit ? `Votre délai : ${delaiCourant} j` : `Votre délai : ${jours(delaiCourant)}`} fond="var(--tb-ink)" encre="var(--tb-surface)" ancre="middle" />
             <text x={x(delaiCourant)} y={H - 6} textAnchor="middle">
               {delaiCourant}
             </text>
@@ -77,18 +99,19 @@ export function DelaisClients({ clients, delaiCourant }: DelaisClientsProps) {
         {clients.map((c, i) => {
           const cy = T + row / 2 + i * row;
           const retard = c.retardMoyen !== null && c.retardMoyen > 0;
-          const col = retard ? "var(--tb-warn)" : "var(--tb-s1)";
-          const nom = etroit && c.client.length > 15 ? `${c.client.slice(0, 14)}…` : !etroit && c.client.length > 23 ? `${c.client.slice(0, 22)}…` : c.client;
+          const col = couleur(c.client, i);
+          const max = etroit ? 14 : 22;
+          const nom = c.client.length > max ? `${c.client.slice(0, max - 1)}…` : c.client;
+          const largeurBarre = Math.max(x(c.jours) - x(0), 3);
           return (
             <g key={c.client}>
-              {i > 0 && <line x1={0} x2={W} y1={cy - row / 2} y2={cy - row / 2} stroke="var(--tb-line)" />}
+              {i > 0 && <line x1={0} x2={NOMS} y1={cy - row / 2} y2={cy - row / 2} stroke="var(--tb-line)" />}
               <text x={0} y={cy + 4} textAnchor="start" style={{ fill: "var(--tb-ink)", fontSize: "13px" }}>
+                <title>{c.client}</title>
                 {nom}
               </text>
-              <rect x={x(0)} y={cy - 1.25} width={Math.max(x(c.jours) - x(0), 2)} height={2.5} rx={1.25} fill={col} className="tb-etire-x" style={{ animationDelay: `${i * 70}ms` }} />
-              <circle cx={x(c.jours)} cy={cy} r={10} fill={col} opacity={0.16} className="tb-apparait" style={{ animationDelay: `${300 + i * 70}ms` }} />
-              <circle cx={x(c.jours)} cy={cy} r={6} fill={col} stroke="var(--tb-surface)" strokeWidth={2} className="tb-apparait" style={{ animationDelay: `${300 + i * 70}ms` }} />
-              {/* Valeur dans une colonne fixe, alignée à droite. */}
+              <path d={barreH(x(0), cy - 8, largeurBarre, 16, 4)} fill={col} className="tb-etire-x" style={{ animationDelay: `${i * 70}ms` }} />
+              {/* Valeur dans une colonne fixe, alignée à droite, hors du cadre. */}
               <text
                 x={W}
                 y={cy + 4}

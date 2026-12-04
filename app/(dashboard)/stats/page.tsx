@@ -177,7 +177,11 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
         <Carte titre="En combien de jours vos clients vous paient" aux={`moyenne ${p.libelle}`} className="tb-c7">
           {delais.clients.length === 0 ? <Vide>Aucune facture payée avec sa date de paiement sur la période.</Vide> : (
             <>
-              <DelaisClients clients={delais.clients} delaiCourant={delais.delaiCourant} />
+              <DelaisClients
+                clients={delais.clients}
+                delaiCourant={delais.delaiCourant}
+                ordreClients={clients.filter((c) => c.montant > 0).sort((a, b) => b.montant - a.montant).map((c) => c.client)}
+              />
               <Constat>
                 {lent
                   ? <><b>{lent.client} paie en moyenne {jours(lent.retardMoyen!)} après l&apos;échéance.</b></>
@@ -193,7 +197,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
           className="tb-c5"
         >
           {parcours.envoyes === 0 ? <Vide>Aucun devis envoyé sur la période.</Vide> : (
-            <>
+            <div className="tb-remplit gap-3">
               <Parcours etapes={[
                 { valeur: parcours.envoyes, libelle: parcours.envoyes > 1 ? "envoyés" : "envoyé", sous: `${eurosEntiers(parcours.htEnvoyes)} HT` },
                 { valeur: parcours.ouverts, libelle: "ouverts par le client", sous: parcours.joursOuverture !== null ? `en ${String(parcours.joursOuverture).replace(".", ",")} ${parcours.joursOuverture > 1 ? "jours" : "jour"} en moyenne` : "au moins une fois" },
@@ -204,7 +208,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                   <b>Relances :</b> {phraseRelances(parcours.relances.relances, parcours.relances.signes)}
                 </Constat>
               )}
-            </>
+            </div>
           )}
         </Carte>
 

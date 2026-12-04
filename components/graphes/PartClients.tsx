@@ -41,9 +41,9 @@ export function PartClients({ clients }: PartClientsProps) {
   const centrePetit = liste.length ? (actif === null ? "1er client" : nom(liste[actif].client)) : "aucun client";
 
   return (
-    <div className="tb-graphe" ref={boite}>
+    <div className="tb-graphe tb-remplit" ref={boite}>
       <div className={etroit ? "tb-part tb-part-etroit" : "tb-part"}>
-        <svg viewBox={`0 0 ${D} ${D}`} width={D} height={D} role="img" aria-label={`Part du chiffre d'affaires de vos ${liste.length} clients`}>
+        <svg viewBox={`0 0 ${D} ${D}`} role="img" aria-label={`Part du chiffre d'affaires de vos ${liste.length} clients`}>
           <circle cx={D / 2} cy={D / 2} r={RAYON} fill="none" stroke="var(--tb-sunk)" strokeWidth={EPAISSEUR} />
           {arcs.map((a) => (
             <circle
@@ -71,15 +71,18 @@ export function PartClients({ clients }: PartClientsProps) {
           </text>
         </svg>
         {liste.length > 0 && (
-          <ul className="tb-legende">
-            {arcs.map((a) => (
-              <li key={a.i} className={actif === a.i ? "tb-vu" : undefined} onPointerEnter={() => setActif(a.i)} onPointerLeave={() => setActif(null)}>
-                <i style={{ background: a.couleur }} />
-                <span title={a.client}>{a.client}</span>
-                <b>{pourcent(a.part)}</b>
-              </li>
-            ))}
-          </ul>
+          // La liste prend toute la hauteur de la carte et défile au-delà.
+          <div className="tb-legende-boite">
+            <ul className="tb-legende">
+              {arcs.map((a) => (
+                <li key={a.i} className={actif === a.i ? "tb-vu" : undefined} onPointerEnter={() => setActif(a.i)} onPointerLeave={() => setActif(null)}>
+                  <i style={{ background: a.couleur }} />
+                  <span title={a.client}>{a.client}</span>
+                  <b>{pourcent(a.part)}</b>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
       {liste.length > 0 && (

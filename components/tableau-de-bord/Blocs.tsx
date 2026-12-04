@@ -13,8 +13,8 @@ import type { Action, Echeance, Evenement } from "@/lib/tableau-de-bord";
 /** Carte à en-tête : titre à gauche, mention ou lien à droite. */
 export function Carte({ titre, aux, className = "", children }: { titre: ReactNode; aux?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <section className={`carte p-[18px] flex flex-col gap-3 min-w-0 ${className}`}>
-      <div className="flex items-baseline justify-between gap-2.5 flex-wrap">
+    <section className={`carte p-[18px] flex flex-col gap-3.5 min-w-0 ${className}`}>
+      <div className="tb-entete flex items-baseline justify-between gap-2.5 flex-wrap">
         <h2 className="text-[14.5px] font-semibold text-ink">{titre}</h2>
         {aux ? <span className="text-[13px] text-gray-400">{aux}</span> : null}
       </div>
@@ -154,18 +154,27 @@ const capitaliser = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /** Parcours des devis : envoyés, ouverts, signés. */
 export function Parcours({ etapes }: { etapes: { valeur: number; libelle: string; sous: string }[] }) {
+  const depart = etapes[0]?.valeur ?? 0;
   return (
     <div className="tb-parcours">
-      {etapes.map((e, i) => (
-        <div key={e.libelle} className="contents">
-          {i > 0 ? <span className="tb-fleche" aria-hidden>→</span> : null}
-          <div className={`tb-pas tb-entre ${i === etapes.length - 1 ? "tb-pas-fin" : ""}`} style={{ animationDelay: `${i * 120}ms` }}>
-            <b>{e.valeur}</b>
-            <span className="tb-pas-l">{e.libelle}</span>
-            <span className="tb-pas-s">{e.sous}</span>
+      {etapes.map((e, i) => {
+        const part = depart > 0 ? Math.round((e.valeur / depart) * 100) : 0;
+        return (
+          <div key={e.libelle} className="contents">
+            {i > 0 ? <span className="tb-fleche" aria-hidden>→</span> : null}
+            <div className={`tb-pas tb-entre ${i === etapes.length - 1 ? "tb-pas-fin" : ""}`} style={{ animationDelay: `${i * 120}ms` }}>
+              <b>{e.valeur}</b>
+              <span className="tb-pas-l">{e.libelle}</span>
+              <span className="tb-pas-s">{e.sous}</span>
+              {/* Part des devis envoyés arrivés à cette étape */}
+              <span className="tb-pas-part">
+                <span className="tb-pas-jauge" aria-hidden><i style={{ width: `${part}%` }} /></span>
+                <span>{i === 0 ? "100 %" : `${part} % des envoyés`}</span>
+              </span>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

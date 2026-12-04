@@ -16,6 +16,12 @@ export function barre(x: number, y: number, w: number, h: number, r: number): st
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }
 
+/** Barre horizontale partant de l'axe à gauche, bout droit arrondi. */
+export function barreH(x: number, y: number, w: number, h: number, r: number): string {
+  r = Math.min(r, w, h / 2);
+  return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+}
+
 /** Courbe lissée qui reste monotone (Fritsch-Carlson) : pas de bosse qui invente une baisse. */
 export function lisse(P: [number, number][]): string {
   if (P.length < 3) return "M" + P.map((p) => p.join(",")).join("L");
