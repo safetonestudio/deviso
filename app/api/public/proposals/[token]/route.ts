@@ -80,9 +80,15 @@ export async function GET(_req: NextRequest, { params }: Params) {
     .eq("id", proposal.user_id)
     .single();
 
+  // Première ouverture par le client : on la DATE. `viewed_at` existait en
+  // base et était lu partout, mais rien ne l'écrivait (04/12/2026) : le fil
+  // « Boutique Élégance a ouvert son devis » de l'Accueil n'avait aucune date.
+  // Le filtre sur le statut rend l'écriture unique, même en cas de double appel.
   if (proposal.status === "sent") {
-    await admin.from("proposals").update({ status: "viewed" }).eq("id", proposal.id);
+    const viewedAt = new Date().toISOString();
+    await admin.from("proposals").update({ status: "viewed", viewed_at: viewedAt }).eq("id", proposal.id).eq("status", "sent");
     proposal.status = "viewed";
+    proposal.viewed_at = viewedAt;
   }
 
   // Hôte sous lequel ce devis doit être servi. Sans ce contrôle, n'importe quel
@@ -122,7 +128,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   if (action === "view") {
     if (proposal.status === "sent") {
-      await admin.from("proposals").update({ status: "viewed" }).eq("id", proposal.id);
+      await admin.from("proposals").update({ status: "viewed", viewed_at: new Date().toISOString() }).eq("id", proposal.id).eq("status", "sent");
     }
     return NextResponse.json({ success: true });
   }

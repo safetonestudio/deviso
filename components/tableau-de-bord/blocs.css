@@ -1,0 +1,81 @@
+/* Blocs de l'Accueil et de l'Activité (maquette v3, 04/12/2026).
+   Couleurs : jetons --tb-* de app/globals.css, définis pour les deux thèmes. */
+
+/* Grille à 12 colonnes, repliée en une colonne sous 820 px de contenu */
+.tb-ecran { container-type: inline-size; display: flex; flex-direction: column; gap: 16px; }
+.tb-grille { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; }
+.tb-c12 { grid-column: span 12; } .tb-c8 { grid-column: span 8; } .tb-c7 { grid-column: span 7; }
+.tb-c5 { grid-column: span 5; } .tb-c4 { grid-column: span 4; }
+@container (max-width: 820px) { .tb-c8, .tb-c7, .tb-c5, .tb-c4 { grid-column: span 12; } }
+
+.tb-constat b { color: var(--tb-ink); font-weight: 600; }
+
+/* Bande d'indicateurs : un seul cadre partagé */
+.tb-bande { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden; }
+.tb-bande-case { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; min-width: 0; border-left: 1px solid var(--tb-line); color: inherit; text-decoration: none; transition: background-color .12s; }
+.tb-bande-case:first-child { border-left: 0; }
+a.tb-bande-case:hover { background: var(--tb-sunk); }
+.tb-bande-case b { color: var(--tb-ink); font-weight: 600; }
+@container (max-width: 760px) {
+  .tb-bande { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tb-bande-case:nth-child(3) { border-left: 0; }
+  .tb-bande-case:nth-child(n+3) { border-top: 1px solid var(--tb-line); }
+}
+
+.tb-encre-retard { color: var(--tb-warn-ink); }
+.tb-encre-bon { color: var(--tb-acc); }
+.tb-encre-s1 { color: var(--tb-s1); }
+
+/* Boutons de ligne */
+.tb-btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--tb-line-2); background: var(--tb-surface); color: var(--tb-ink); font-size: 13.5px; font-weight: 600; white-space: nowrap; text-decoration: none; transition: border-color .12s; }
+.tb-btn:hover { border-color: var(--tb-faint); }
+.tb-btn-petit { height: 32px; font-size: 13px; padding: 0 11px; }
+
+/* Agenda */
+.tb-agenda-ligne { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 8px; margin: 0 -8px; border-radius: 9px; color: inherit; text-decoration: none; }
+a.tb-agenda-ligne:hover { background: var(--tb-sunk); }
+.tb-jour { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 48px; border-radius: 9px; background: var(--tb-sunk); line-height: 1.05; }
+.tb-jour b { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--tb-ink); }
+.tb-jour span { font-size: 11.5px; color: var(--tb-muted); }
+
+/* Fil d'activité : chaque ligne est un lien vers le document */
+.tb-fil { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; position: relative; }
+.tb-fil::before { content: ""; position: absolute; left: 4px; top: 14px; bottom: 14px; width: 1px; background: var(--tb-line-2); }
+.tb-fil a { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 8px 10px; margin: 0 -10px; border-radius: 9px; color: inherit; text-decoration: none; transition: background-color .12s; }
+.tb-fil a:hover { background: var(--tb-sunk); }
+.tb-fil a:hover .tb-fil-m { text-decoration: underline; text-decoration-color: var(--tb-line-2); text-underline-offset: 3px; }
+.tb-pt { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; background: var(--tb-surface); border: 2px solid var(--tb-s1); position: relative; z-index: 1; }
+.tb-pt-plein { background: var(--tb-s1); }
+.tb-pt-retard { border-color: var(--tb-warn); background: var(--tb-warn); }
+.tb-fil-m { font-size: 13.5px; line-height: 1.4; color: var(--tb-ink); }
+.tb-fil-q { display: block; color: var(--tb-muted); font-size: 12.5px; }
+.tb-fil-v { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; color: var(--tb-ink); white-space: nowrap; }
+
+/* Parcours des devis */
+.tb-parcours { display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) 18px minmax(0, 1fr); gap: 6px; align-items: stretch; }
+.tb-pas { background: var(--tb-sunk); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tb-pas b { font-size: 28px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; color: var(--tb-ink); }
+.tb-pas-l { font-size: 13px; font-weight: 600; color: var(--tb-ink); }
+.tb-pas-s { font-size: 12px; color: var(--tb-muted); }
+.tb-pas-fin { background: color-mix(in srgb, var(--tb-s3) 14%, var(--tb-surface)); }
+.tb-fleche { display: flex; align-items: center; justify-content: center; color: var(--tb-faint); font-size: 16px; }
+@container (max-width: 560px) {
+  .tb-parcours { grid-template-columns: 1fr; gap: 4px; }
+  .tb-fleche { transform: rotate(90deg); height: 16px; }
+  .tb-pas { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; align-items: center; }
+  .tb-pas b { grid-row: span 2; }
+}
+
+/* Sélecteur de période */
+.tb-seg { display: inline-flex; background: var(--tb-sunk); border: 1px solid var(--tb-line); border-radius: 10px; padding: 3px; gap: 2px; }
+.tb-seg a { padding: 7px 12px; border-radius: 7px; font-size: 13.5px; font-weight: 500; color: var(--tb-muted); text-decoration: none; min-height: 34px; display: inline-flex; align-items: center; }
+.tb-seg a[aria-current="true"] { background: var(--tb-surface); color: var(--tb-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); font-weight: 600; }
+
+/* Grand chiffre */
+.tb-val { font-size: 40px; font-weight: 600; letter-spacing: -.03em; line-height: 1; color: var(--tb-ink); font-variant-numeric: tabular-nums; }
+.tb-val small { font-size: .5em; color: var(--tb-muted); font-weight: 500; margin-left: 3px; letter-spacing: 0; }
+@container (max-width: 760px) { .tb-val { font-size: 34px; } }
+
+/* Légende de la courbe de l'Accueil */
+.tb-cle .tb-cle-point { width: 9px; height: 9px; border-radius: 50%; background: var(--tb-s1); }
+.tb-cle .tb-cle-ligne { width: 16px; height: 2.5px; border-radius: 1px; }

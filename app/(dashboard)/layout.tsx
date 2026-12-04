@@ -89,9 +89,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   // Un compte qui agit comme cabinet (dossiers suivis ou codes en attente) et
   // ne facture pas lui-meme arrive sur son espace cabinet : ni l'interface du
-  // micro-entrepreneur, ni son onboarding de facturation. Un comptable qui
+  // micro-entrepreneur, ni son onboarding de facturation, ni une page Activité
+  // vide qui lui proposerait de « passer Solo ». Un comptable qui
   // facture aussi via Deviso garde son tableau de bord.
-  if (!isMember && (pathname === "/dashboard" || pathname.startsWith("/onboarding"))) {
+  if (!isMember && (pathname === "/dashboard" || pathname === "/stats" || pathname.startsWith("/onboarding"))) {
     const adminCabinet = createAdminClient();
     if (await estCabinet(adminCabinet, user.id)) {
       const { count } = await adminCabinet

@@ -162,18 +162,27 @@ contreEpreuve("séparateur CSV", csvVirgule, 'const csv = BOM + [h, ...rows.map(
 }
 
 // ── 5. Avoirs et chiffre d'affaires ─────────────────────────────────────────
+// Depuis le 04/12/2026, Accueil et Activité ne calculent plus le CA eux-mêmes :
+// ils passent par lignesRecettes (lib/recettes.ts), qui applique le signe.
+const retrancheAvoir = (src) => /invoice_type === "avoir" \? -1 : 1/.test(src);
+const parLeLivre = (src) => /lignesRecettes\(/.test(src) && /from "@\/lib\/recettes"/.test(src);
+exige("livre des recettes, un avoir se retranche du chiffre d'affaires", /signe = f\.invoice_type === "avoir" \? -1 : 1|invoice_type === "avoir" \? -1 : 1/.test(lire("lib/recettes.ts")),
+  "ses montants sont positifs : additionnés, une facture annulée affichait le double au lieu de zéro");
 for (const [f, quoi] of [
   ["app/api/stats/route.ts", "statistiques"],
   ["app/(dashboard)/dashboard/page.tsx", "tableau de bord"],
+  ["app/(dashboard)/stats/page.tsx", "page Activité"],
   ["app/api/export/monthly-recap/route.ts", "récapitulatif mensuel"],
 ]) {
   const src = lire(f);
   exige(
     `${quoi}, un avoir se retranche du chiffre d'affaires`,
-    /invoice_type === "avoir" \? -1 : 1/.test(src),
+    retrancheAvoir(src) || parLeLivre(src),
     "ses montants sont positifs : additionnés, une facture annulée affichait le double au lieu de zéro",
   );
 }
+// Contre-épreuve : un calcul maison sans signe ni livre des recettes est vu.
+exige("contre-épreuve : un CA additionné sans signe EST détecté", !(retrancheAvoir("s + i.total_ht") || parLeLivre("s + i.total_ht")), "le contrôle laisserait passer une somme brute");
 
 console.log("");
 console.log("── Le même document, quatre rendus ────────────────────────────");
@@ -289,10 +298,13 @@ for (const f of [
 
 // ── 11. Le tableau de bord ne s'en remet pas à la seule RLS ─────────────────
 {
-  const src = lire("app/(dashboard)/dashboard/page.tsx");
+  // Lecture commune Accueil et Activité (04/12/2026) : un seul `.eq` sert les
+  // deux tables, il doit être là, et les deux pages doivent passer par elle.
+  const src = lire("lib/tableau-de-bord-lecture.ts");
+  const pages = ["app/(dashboard)/dashboard/page.tsx", "app/(dashboard)/stats/page.tsx"].map(lire);
   exige(
     "tableau de bord, filtre d'espace explicite en plus de la RLS",
-    (src.match(/\.eq\("user_id", workspaceId\)/g) ?? []).length >= 2,
+    /\.eq\("user_id", workspaceId\)/.test(src) && /\.eq\("created_by", membreId\)/.test(src) && pages.every((p) => /lireDonneesTb\(supabase, workspaceId,/.test(p)),
     "les deux requêtes s'en remettaient à une policy qui vit ailleurs, et que `supabase/schema.sql` peut réintroduire trop large",
   );
 }
@@ -399,10 +411,13 @@ console.log("");
 // tenue par le graphique du CA encaissé mois par mois et la carte de
 // prochaine échéance, qui remplacent l'ancien récapitulatif replié.
 {
+  // Depuis le 04/12/2026 : courbe du CA encaissé depuis le 1er janvier sur
+  // l'Accueil, mois par mois sur Activité, échéance URSSAF dans « À venir ».
   const src = lire("app/(dashboard)/dashboard/page.tsx");
+  const activite = lire("app/(dashboard)/stats/page.tsx");
   exige(
-    "tableau de bord, le CA encaissé mois par mois et l'échéance URSSAF sont montés",
-    /<CaMensuelBarres/.test(src) && /<EcheanceCarte/.test(src),
+    "tableau de bord, le CA encaissé et l'échéance URSSAF sont montés",
+    /<CourbeCumul/.test(src) && /<MoisCompare/.test(activite) && /Déclarer votre chiffre d'affaires à l'URSSAF/.test(src),
     "la vitrine promet un suivi du CA URSSAF : sans ces deux widgets, la promesse n'est tenue nulle part",
   );
   exige(
@@ -412,7 +427,7 @@ console.log("");
   );
   exige(
     "échéance URSSAF, affichée seulement quand elle s'applique",
-    /echeancesUrssaf \? URSSAF_DEADLINES\[/.test(src) && /\{echeanceDepot && <EcheanceCarte/.test(src),
+    /if \(echeancesUrssaf && !isMember\) \{[\s\S]{0,400}echeanceUrssaf\(aujourdhui\)/.test(src),
     "« 30 avril », « 31 juillet » sont les dates du micro-entrepreneur : les montrer à une société serait une information fausse imprimée par l'outil",
   );
   exige(
@@ -423,7 +438,7 @@ console.log("");
   const statut = lire("lib/statut-entreprise.ts");
   exige(
     "statut de l'entreprise, l'échéance URSSAF réservée au micro",
-    /echeanceUrssaf: statut === "micro"/.test(statut) && /<EcheanceTvaCarte/.test(src) && /<StatutAPreciser/.test(src),
+    /echeanceUrssaf: statut === "micro"/.test(statut) && /if \(vue\.echeanceTva && periodiciteTva/.test(src) && /<StatutAPreciser/.test(src),
     "sans statut, le tableau de bord montrerait les dates URSSAF à des entreprises qui n'en ont pas",
   );
 }

@@ -1,410 +1,247 @@
-"use client";
-
-import { useEffect, useState } from "react";
-import useSWR from "swr";
-import { fetcher } from "@/lib/fetcher";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { BarChart3 } from "lucide-react";
+import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceProfile, getWorkspaceUserId } from "@/lib/workspace";
 import { UpgradeButton } from "@/components/UpgradeButton";
-import { prix as grille } from "@/lib/grille-tarifaire";
-import { KpiCard } from "@/components/ui/KpiCard";
 import { GuidedTourBanner } from "@/components/GuidedTourBanner";
-import { TrendingUp, Target, Percent, FileText, BarChart3, Lock, Clock, Zap } from "lucide-react";
 import { eurosEntiers } from "@/lib/format";
+import { caMensuelHt, lignesRecettes } from "@/lib/recettes";
+import { lireDonneesTb } from "@/lib/tableau-de-bord-lecture";
+import {
+  caPeriode, delaisPaiement, encours, filActivite, fluxSemaines, jourParis, parcoursDevis, partClients, periode,
+  type CodePeriode,
+} from "@/lib/tableau-de-bord";
+import { Bande, Carte, Constat, Fil, Parcours, Vide } from "@/components/tableau-de-bord/Blocs";
+import { FluxSemaines } from "@/components/graphes/FluxSemaines";
+import { BarreAnciennete } from "@/components/graphes/BarreAnciennete";
+import { DelaisClients } from "@/components/graphes/DelaisClients";
+import { MoisCompare } from "@/components/graphes/MoisCompare";
+import { PartClients } from "@/components/graphes/PartClients";
 
-interface MonthlyCa { month: string; ca: number; }
-interface TopClient { name: string; ca: number; }
-interface Funnel { created: number; sent: number; viewed: number; signed: number; declined: number; }
-interface RemindersImpact { total_reminded: number; signed_after_reminder: number; rate: number; }
+const PERIODES: { code: CodePeriode; libelle: string }[] = [
+  { code: "3m", libelle: "3 mois" },
+  { code: "12m", libelle: "12 mois" },
+  { code: "annee", libelle: "" },
+];
+const jours = (n: number) => `${n} ${n > 1 ? "jours" : "jour"}`;
 
-interface Stats {
-  monthly_ca: MonthlyCa[];
-  ca_ytd: number;
-  ca_previsionnel: number;
-  conversion_rate: number;
-  proposals_total: number;
-  proposals_signed: number;
-  top_clients: TopClient[];
-  avg_proposal: number;
-  is_pro: boolean;
-  funnel?: Funnel;
-  avg_days_to_sign?: number | null;
-  best_month?: { month: string; rate: number } | null;
-  reminders_impact?: RemindersImpact | null;
-}
+/**
+ * Activité : « quel argent arrive, et qui me fait attendre ? ».
+ * Titulaire seulement (les membres sont renvoyés à l'Accueil, ici et dans le
+ * layout), formules Solo et Pro. Chiffre d'affaires selon la règle du livre
+ * des recettes (date du paiement, hors taxes, avoirs retranchés).
+ */
+export default async function StatsPage({ searchParams }: { searchParams: Promise<{ periode?: string }> }) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
 
+  const workspaceId = await getWorkspaceUserId(user.id);
+  // Droit vérifié côté serveur, pas seulement masqué dans le menu.
+  if (workspaceId !== user.id) redirect("/dashboard");
 
-function monthLabel(ym: string) {
-  const [y, m] = ym.split("-");
-  return new Date(Number(y), Number(m) - 1).toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
-}
-
-export default function StatsPage() {
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [isPro, setIsPro] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [hoveredBar, setHoveredBar] = useState<number | null>(null);
-
-  // Cache SWR : retour instantane au revisit, revalidation en fond.
-  const { data: statsData } = useSWR("/api/stats", fetcher);
-  useEffect(() => {
-    if (statsData === undefined) return;
-    if (statsData === null) { setIsPro(false); setLoading(false); return; }
-    setStats(statsData);
-    setLoading(false);
-  }, [statsData]);
-
-  if (!isPro) {
+  const profil = await getWorkspaceProfile<{ plan: string | null }>(workspaceId, "plan");
+  if (!["solo", "pro"].includes(profil?.plan ?? "")) {
     return (
-      <div className="max-w-lg mx-auto mt-24 text-center space-y-4">
-        <div className="w-12 h-12 bg-ds-elevated rounded-xl flex items-center justify-center mx-auto">
-          <BarChart3 size={24} className="text-gray-500" />
+      <div className="w-full">
+        <GuidedTourBanner pageKey="stats" />
+        <div className="max-w-lg mx-auto mt-24 text-center space-y-4">
+          <div className="w-12 h-12 bg-ds-elevated rounded-xl flex items-center justify-center mx-auto">
+            <BarChart3 size={24} className="text-gray-500" />
+          </div>
+          <h1 className="titre-page">Activité</h1>
+          <p className="sous-titre-page">L&apos;argent qui entre, les délais de paiement de vos clients et le suivi de vos devis, inclus dans les formules Solo et Pro.</p>
+          <UpgradeButton plan="solo" label="Passer Solo" />
         </div>
-        <h1 className="titre-page">Activité</h1>
-        <p className="sous-titre-page">Taux de conversion, CA prévisionnel et analyses d&apos;activité, inclus dans les plans Solo et Pro.</p>
-        <UpgradeButton plan="solo" label="Passer Solo" />
       </div>
     );
   }
 
-  if (loading || !stats) {
-    return <div className="text-center py-16 text-gray-500">Chargement…</div>;
-  }
+  const { periode: brut } = await searchParams;
+  const code: CodePeriode = brut === "3m" || brut === "annee" ? brut : "12m";
+  const aujourdhui = jourParis(new Date());
+  const annee = Number(aujourdhui.slice(0, 4));
+  const p = periode(code, aujourdhui);
 
-  const maxCa = Math.max(...stats.monthly_ca.map((m) => m.ca), 1);
+  const { factures, devis } = await lireDonneesTb(supabase, workspaceId, null);
+  const lignes = lignesRecettes(factures);
+
+  const ca = caPeriode(lignes, p);
+  const caAvant = caPeriode(lignes, p.precedente);
+  const evolution = caAvant > 0 ? Math.round(((ca - caAvant) / caAvant) * 100) : null;
+  const delais = delaisPaiement(factures, p);
+  const parcours = parcoursDevis(devis, p);
+  const du = encours(factures, aujourdhui);
+  const semaines = fluxSemaines(lignes, factures, aujourdhui);
+  const aVenirHt = semaines.slice(8).reduce((s, x) => s + x.attendu + x.enRetard, 0);
+  const retardHt = semaines[8].enRetard;
+  const factures_ = new Set(factures.filter((f) => f.proposal_id).map((f) => f.proposal_id));
+  const signesNonFactures = devis.filter((d) => d.status === "signed" && !factures_.has(d.id));
+  const signesNonFacturesHt = signesNonFactures.reduce((s, d) => s + (d.total_ht ?? d.total_ttc ?? 0), 0);
+  const clients = partClients(lignes, p);
+  const totalClients = clients.reduce((s, c) => s + c.montant, 0);
+  const fil = filActivite(factures, devis, aujourdhui).slice(0, 8);
+  const lent = delais.clients.filter((c) => (c.retardMoyen ?? 0) > 0).sort((a, b) => (b.retardMoyen ?? 0) - (a.retardMoyen ?? 0))[0];
+  const mois = caMensuelHt(factures, annee);
+  const moisAvant = caMensuelHt(factures, annee - 1);
+  const libelleAnnee = String(annee);
+  const vieux = du.creances.filter((c) => c.retard > 30).length;
 
   return (
-    <div className="space-y-8 w-full">
+    <div className="tb-ecran w-full">
       <GuidedTourBanner pageKey="stats" />
-      <div>
-        <h1 className="titre-page">Activité</h1>
-        <p className="sous-titre-page">CA, conversion et performance des devis</p>
-      </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <KpiCard label="CA encaissé HT (année)" value={eurosEntiers(stats.ca_ytd)} icon={TrendingUp} />
-        <KpiCard label="CA prévisionnel" value={eurosEntiers(stats.ca_previsionnel)} icon={Target} />
-        <KpiCard label="Taux de conversion" value={`${stats.conversion_rate}%`} icon={Percent} />
-        <KpiCard label="Valeur moy. devis" value={eurosEntiers(stats.avg_proposal)} icon={FileText} />
-      </div>
-
-      {/* CA mensuel, SVG area chart */}
-      <div className="carte p-6">
-        <h2 className="text-sm font-semibold text-gray-400 mb-5">CA mensuel, 12 derniers mois</h2>
-        {(() => {
-          const data = stats.monthly_ca;
-          const n = data.length;
-          const CW = 600;
-          const CH = 130;
-          const BOTTOM = 22;
-          const curMonthStr = new Date().toISOString().slice(0, 7);
-
-          const pts: [number, number][] = data.map((d, i) => [
-            n > 1 ? (i / (n - 1)) * CW : CW / 2,
-            CH - (maxCa > 0 ? (d.ca / maxCa) * CH * 0.88 : 0),
-          ]);
-
-          function cPath(ps: [number, number][]): string {
-            if (ps.length < 2) return ps.length === 1 ? `M ${ps[0][0]} ${ps[0][1]}` : "";
-            let d = `M ${ps[0][0].toFixed(1)} ${ps[0][1].toFixed(1)}`;
-            for (let i = 1; i < ps.length; i++) {
-              const cpx = ((ps[i-1][0] + ps[i][0]) / 2).toFixed(1);
-              d += ` C ${cpx} ${ps[i-1][1].toFixed(1)}, ${cpx} ${ps[i][1].toFixed(1)}, ${ps[i][0].toFixed(1)} ${ps[i][1].toFixed(1)}`;
-            }
-            return d;
-          }
-
-          const linePath = cPath(pts);
-          const fillPath = pts.length >= 2
-            ? `${linePath} L ${pts[pts.length-1][0].toFixed(1)} ${CH} L ${pts[0][0].toFixed(1)} ${CH} Z`
-            : "";
-
-          return (
-            <svg viewBox={`0 0 ${CW} ${CH + BOTTOM}`} className="w-full" style={{ height: "164px" }}>
-              <defs>
-                <linearGradient id="caGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="rgb(var(--acc-500))" stopOpacity={0.22} />
-                  <stop offset="100%" stopColor="rgb(var(--acc-500))" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-
-              {/* Subtle horizontal grid */}
-              {[0.33, 0.66].map((p) => (
-                <line key={p} x1="0" y1={p * CH} x2={CW} y2={p * CH}
-                  stroke="rgba(255,255,255,0.06)" strokeWidth={1} strokeOpacity={1} />
-              ))}
-
-              {/* Fill area */}
-              {fillPath && <path d={fillPath} fill="url(#caGrad)" />}
-
-              {/* Line */}
-              {linePath && (
-                <path d={linePath} fill="none" stroke="rgb(var(--acc-500))" strokeWidth={2.5}
-                  strokeLinecap="round" strokeLinejoin="round" />
-              )}
-
-              {/* Hover areas + dots + labels */}
-              {data.map((d, i) => {
-                const [x, y] = pts[i];
-                const isHov = hoveredBar === i;
-                const isCur = d.month === curMonthStr;
-                const colW = CW / n;
-                return (
-                  <g key={d.month}>
-                    <rect x={x - colW / 2} y={0} width={colW} height={CH} fill="transparent"
-                      style={{ cursor: "crosshair" }}
-                      onMouseEnter={() => setHoveredBar(i)}
-                      onMouseLeave={() => setHoveredBar(null)} />
-                    {isHov && (
-                      <line x1={x} y1={0} x2={x} y2={CH}
-                        stroke="rgb(var(--acc-500))" strokeWidth={1} strokeOpacity={0.2} strokeDasharray="4 3" />
-                    )}
-                    {(isHov || isCur) && (
-                      <circle cx={x} cy={y} r={isCur ? 4.5 : 3.5}
-                        fill={isCur ? "rgb(var(--acc-400))" : "rgb(var(--acc-500))"}
-                        stroke={isCur ? "#1e1b4b" : "#3730a3"} strokeWidth={1.5} />
-                    )}
-                    <text x={x} y={CH + 16} textAnchor="middle" fill="#4b5563" fontSize={9}>
-                      {monthLabel(d.month)}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Tooltip */}
-              {hoveredBar !== null && (() => {
-                const d = data[hoveredBar];
-                const [x, y] = pts[hoveredBar];
-                const tw = 90; const th = 40;
-                const tx = Math.min(Math.max(x - tw / 2, 4), CW - tw - 4);
-                const ty = Math.max(y - th - 12, 4);
-                return (
-                  <g style={{ pointerEvents: "none" }}>
-                    <rect x={tx} y={ty} width={tw} height={th} rx={7}
-                      fill="#1F2937" stroke="#374151" strokeWidth={1} />
-                    <text x={tx + tw / 2} y={ty + 15} textAnchor="middle" fill="#9ca3af" fontSize={9.5}>
-                      {monthLabel(d.month)}
-                    </text>
-                    <text x={tx + tw / 2} y={ty + 30} textAnchor="middle" fill="white" fontSize={12} fontWeight="600">
-                      {eurosEntiers(d.ca)}
-                    </text>
-                  </g>
-                );
-              })()}
-            </svg>
-          );
-        })()}
-      </div>
-
-      {/* Top clients + Perf devis */}
-      <div className="grid md:grid-cols-2 gap-6">
-        <div className="carte p-6">
-          <h2 className="text-sm font-semibold text-gray-400 mb-4">Top clients, CA encaissé HT</h2>
-          {stats.top_clients.length === 0 ? (
-            <p className="text-gray-500 text-sm">Aucune facture payée pour l&apos;instant.</p>
-          ) : (
-            <div className="space-y-3">
-              {stats.top_clients.map((c, i) => {
-                const maxClient = stats.top_clients[0].ca;
-                const pct = Math.round((c.ca / maxClient) * 100);
-                return (
-                  <div key={c.name}>
-                    <div className="flex justify-between text-sm mb-1">
-                      <span className="font-medium text-gray-300 truncate max-w-[160px]">
-                        <span className="text-gray-500 mr-1.5">#{i + 1}</span>{c.name}
-                      </span>
-                      <span className="font-semibold text-ink shrink-0">{eurosEntiers(c.ca)}</span>
-                    </div>
-                    <div className="w-full bg-ds-elevated rounded-full h-2">
-                      <div className="h-2 rounded-full transition-all"
-                        style={{ width: `${pct}%`, background: "linear-gradient(90deg, rgb(var(--acc-600)), rgb(var(--acc-400)))" }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+      <div className="flex items-end justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="titre-page">Activité</h1>
+          <p className="text-[14px] text-gray-400 mt-1">
+            {delais.moyen !== null
+              ? <>Vos clients paient en <b className="text-ink font-semibold">{jours(delais.moyen)}</b> en moyenne.{lent ? ` ${lent.client} paie en moyenne ${jours(lent.retardMoyen!)} après l'échéance.` : ""}</>
+              : "Vos encaissements, vos clients et vos devis."}
+          </p>
         </div>
-
-        <div className="carte p-6">
-          <h2 className="text-sm font-semibold text-gray-400 mb-4">Performance des devis</h2>
-          <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <span className="text-sm text-gray-400">Devis envoyés</span>
-              <span className="font-semibold text-ink">{stats.proposals_total}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-sm text-gray-400">Signés</span>
-              <span className="font-semibold text-emerald-400">{stats.proposals_signed}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-sm text-gray-400">Taux de conversion</span>
-              <span className="font-semibold text-indigo-400">{stats.conversion_rate}%</span>
-            </div>
-            <div className="pt-2">
-              <div className="w-full bg-ds-elevated rounded-full h-3 overflow-hidden">
-                <div
-                  className="h-3 rounded-full transition-all"
-                  style={{
-                    width: `${stats.conversion_rate}%`,
-                    background: stats.conversion_rate >= 60
-                      ? "linear-gradient(90deg, #059669, #34d399)"
-                      : stats.conversion_rate >= 30
-                      ? "linear-gradient(90deg, rgb(var(--acc-600)), rgb(var(--acc-400)))"
-                      : "linear-gradient(90deg, #d97706, #fbbf24)",
-                  }}
-                />
-              </div>
-              <div className="flex justify-between text-xs text-gray-500 mt-1">
-                <span>0%</span>
-                <span className={stats.conversion_rate >= 50 ? "text-emerald-400 font-medium" : "text-gray-500"}>
-                  {stats.conversion_rate >= 60 ? "Excellent" :
-                   stats.conversion_rate >= 40 ? "Bon" :
-                   stats.conversion_rate >= 20 ? "À améliorer" : "Travaille ton pitch"}
-                </span>
-                <span>100%</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <nav className="tb-seg" aria-label="Période">
+          {PERIODES.map((x) => (
+            <Link key={x.code} href={x.code === "12m" ? "/stats" : `/stats?periode=${x.code}`} aria-current={x.code === code ? "true" : undefined} scroll={false}>
+              {x.libelle || libelleAnnee}
+            </Link>
+          ))}
+        </nav>
       </div>
 
-      {/* ── Analytics Pro ── */}
-      {stats.is_pro ? (
-        <div className="space-y-4">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-gray-400">Analytics avancées</h2>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">PRO</span>
-          </div>
+      <Bande indicateurs={[
+        {
+          libelle: code === "annee" ? `Encaissé en ${annee}` : `Encaissé ${p.libelle}`, valeur: eurosEntiers(ca), unite: "HT", lien: "/livre-recettes",
+          sous: evolution === null ? "pas de période précédente à comparer"
+            : <><b className={evolution >= 0 ? "tb-encre-bon" : "tb-encre-retard"}>{evolution >= 0 ? "+" : ""}{evolution} %</b> sur la période précédente</>,
+        },
+        {
+          libelle: "Délai moyen de paiement", valeur: delais.moyen === null ? "-" : String(delais.moyen), unite: delais.moyen === null ? undefined : (delais.moyen > 1 ? "jours" : "jour"),
+          sous: delais.moyen === null ? "aucune facture payée sur la période"
+            : delais.moyenPrecedent === null ? `sur ${delais.factures} ${delais.factures > 1 ? "factures payées" : "facture payée"}`
+            : delais.moyen === delais.moyenPrecedent ? "comme sur la période précédente"
+            : <><b className={delais.moyen < delais.moyenPrecedent ? "tb-encre-bon" : "tb-encre-retard"}>{jours(Math.abs(delais.moyen - delais.moyenPrecedent))} de {delais.moyen < delais.moyenPrecedent ? "moins" : "plus"}</b> que sur la période précédente</>,
+        },
+        {
+          libelle: "Devis signés", valeur: parcours.envoyes ? `${parcours.signes} sur ${parcours.envoyes}` : "-", lien: "/proposals",
+          sous: parcours.envoyes ? `${Math.round((parcours.signes / parcours.envoyes) * 100)} % des devis envoyés` : "aucun devis envoyé sur la période",
+        },
+        {
+          libelle: "Devis moyen signé", valeur: parcours.moyenSigneHt === null ? "-" : eurosEntiers(parcours.moyenSigneHt), unite: parcours.moyenSigneHt === null ? undefined : "HT",
+          sous: p.libelle,
+        },
+      ]} />
 
-          {stats.funnel && (
-            <div className="carte p-6">
-              <h3 className="text-sm font-semibold text-gray-400 mb-5">Funnel de conversion</h3>
-              <div className="flex items-center gap-1">
-                {[
-                  { label: "Créés", value: stats.funnel.created, color: "bg-gray-600" },
-                  { label: "Envoyés", value: stats.funnel.sent, color: "bg-blue-600" },
-                  { label: "Consultés", value: stats.funnel.viewed, color: "bg-amber-500" },
-                  { label: "Signés", value: stats.funnel.signed, color: "bg-emerald-500" },
-                  { label: "Refusés", value: stats.funnel.declined, color: "bg-red-500/60" },
-                ].map((stage, i, arr) => {
-                  const max = arr[0].value || 1;
-                  const pct = Math.round((stage.value / max) * 100);
-                  return (
-                    <div key={stage.label} className="flex-1 flex flex-col items-center gap-2">
-                      <div className="w-full flex flex-col items-center">
-                        <div className="text-lg font-bold text-ink">{stage.value}</div>
-                        <div className={`w-full h-2 rounded-full ${stage.color} mt-1`} style={{ opacity: Math.max(pct / 100, 0.15) }} />
-                        <div className="text-[10px] text-gray-500 mt-1.5 font-medium">{stage.label}</div>
-                        {i < arr.length - 1 && stage.value > 0 && (
-                          <div className="text-[10px] text-gray-600 mt-0.5">{Math.round((arr[i + 1].value / stage.value) * 100)}%</div>
-                        )}
+      <div className="tb-grille">
+        <Carte titre="L'argent qui entre, semaine par semaine" aux="hors taxes" className="tb-c12">
+          <Constat>
+            {aVenirHt > 0
+              ? <><b>{eurosEntiers(aVenirHt)}</b> doivent encore vous arriver{retardHt > 0 ? <>, dont <b>{eurosEntiers(retardHt)} déjà en retard</b></> : null}.</>
+              : "Aucune facture en attente de paiement."}
+            {signesNonFacturesHt > 0 ? <> Vos {eurosEntiers(signesNonFacturesHt)} de devis signés n&apos;y sont pas : ils apparaîtront ici dès que vous les facturerez.</> : null}
+          </Constat>
+          <FluxSemaines semaines={semaines} />
+        </Carte>
+
+        <Carte titre="Ce que vos clients vous doivent" aux={<><b className="text-ink">{eurosEntiers(du.total)}</b> TTC</>} className="tb-c5">
+          {du.creances.length === 0 ? <Vide>Aucune facture en attente de paiement.</Vide> : (
+            <>
+              <BarreAnciennete aVenir={du.aVenir} enRetard={du.enRetard} />
+              <ul className="flex flex-col">
+                {du.creances.slice(0, 5).map((c) => (
+                  <li key={c.id} className="border-t border-ds-border first:border-t-0">
+                    <Link href={`/invoices/${c.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-center py-[11px] hover:bg-ds-elevated rounded-lg -mx-2 px-2">
+                      <div className="flex gap-2.5 items-start min-w-0">
+                        <span className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${c.retard > 0 ? "bg-[var(--tb-warn)]" : "bg-[var(--tb-s1)]"}`} aria-hidden />
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-semibold text-ink leading-[1.35]">{c.client}</div>
+                          <div className={`text-[12.5px] mt-0.5 ${c.retard > 0 ? "tb-encre-retard" : "text-gray-400"}`}>
+                            {c.retard > 0 ? `En retard de ${jours(c.retard)}` : c.echeance ? `À venir, échéance le ${new Date(c.echeance).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" })}` : "Sans échéance"}
+                            {c.retard > 0 && c.derniereRelance ? `, relance envoyée le ${new Date(c.derniereRelance).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" })}` : ""}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="grid md:grid-cols-3 gap-4">
-            <div className="carte p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <Clock size={14} className="text-blue-400" />
-                <span className="text-xs font-semibold text-gray-400">Délai moyen de signature</span>
-              </div>
-              {stats.avg_days_to_sign != null ? (
-                <>
-                  <div className="text-3xl font-bold text-ink">{stats.avg_days_to_sign}<span className="text-sm text-gray-400 ml-1">j</span></div>
-                  <div className="text-xs text-gray-500 mt-1">
-                    {stats.avg_days_to_sign <= 3 ? "Très rapide" : stats.avg_days_to_sign <= 7 ? "Dans la moyenne" : stats.avg_days_to_sign <= 14 ? "Relance conseillée" : "Long, optimise ton pitch"}
-                  </div>
-                </>
-              ) : (
-                <div className="text-sm text-gray-500">Pas encore de données</div>
-              )}
-            </div>
-
-            <div className="carte p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <TrendingUp size={14} className="text-emerald-400" />
-                <span className="text-xs font-semibold text-gray-400">Meilleur mois</span>
-              </div>
-              {stats.best_month ? (
-                <>
-                  <div className="text-3xl font-bold text-emerald-400">{stats.best_month.rate}%</div>
-                  <div className="text-xs text-gray-500 mt-1">conversion en {monthLabel(stats.best_month.month)}</div>
-                </>
-              ) : (
-                <div className="text-sm text-gray-500">Données insuffisantes</div>
-              )}
-            </div>
-
-            <div className="carte p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <Zap size={14} className="text-amber-400" />
-                <span className="text-xs font-semibold text-gray-400">Efficacité relances</span>
-              </div>
-              {stats.reminders_impact ? (
-                <>
-                  <div className="text-3xl font-bold text-amber-400">{stats.reminders_impact.rate}%</div>
-                  <div className="text-xs text-gray-500 mt-1">
-                    {stats.reminders_impact.signed_after_reminder} signés sur {stats.reminders_impact.total_reminded} relancés
-                  </div>
-                </>
-              ) : (
-                <div className="text-sm text-gray-500">Aucune relance envoyée</div>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="relative">
-          <div className="flex items-center gap-2 mb-4">
-            <h2 className="text-sm font-semibold text-gray-400">Analytics avancées</h2>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">PRO</span>
-          </div>
-          <div className="relative rounded-xl overflow-hidden">
-            <div className="filter blur-xs pointer-events-none select-none" aria-hidden>
-              <div className="carte p-6 mb-4">
-                <div className="h-4 w-40 bg-ds-elevated rounded-sm mb-5" />
-                <div className="flex items-center gap-1">
-                  {[100, 78, 52, 34, 12].map((v, i) => (
-                    <div key={i} className="flex-1 flex flex-col items-center gap-2">
-                      <div className="text-lg font-bold text-ink">{v}</div>
-                      <div className="w-full h-2 rounded-full bg-indigo-600" style={{ opacity: v / 100 }} />
-                      <div className="text-[10px] text-gray-500">-</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="grid md:grid-cols-3 gap-4">
-                {[
-                  { icon: Clock, color: "text-blue-400", val: "4j", label: "Délai moyen" },
-                  { icon: TrendingUp, color: "text-emerald-400", val: "68%", label: "Meilleur mois" },
-                  { icon: Zap, color: "text-amber-400", val: "42%", label: "Efficacité relances" },
-                ].map(({ icon: Icon, color, val, label }) => (
-                  <div key={label} className="carte p-5">
-                    <div className="flex items-center gap-2 mb-3">
-                      <Icon size={14} className={color} />
-                      <span className="text-xs font-semibold text-gray-400">{label}</span>
-                    </div>
-                    <div className="text-3xl font-bold text-ink">{val}</div>
-                  </div>
+                      <span className="tabular-nums font-semibold text-[14px] text-ink whitespace-nowrap">{eurosEntiers(c.ttc)}</span>
+                    </Link>
+                  </li>
                 ))}
-              </div>
-            </div>
-            <div className="absolute inset-0 bg-ds-bg/70 backdrop-blur-[2px] flex flex-col items-center justify-center rounded-xl">
-              <div className="text-center px-6 max-w-sm">
-                <div className="w-10 h-10 rounded-full bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center mx-auto mb-3">
-                  <Lock size={16} className="text-indigo-400" />
-                </div>
-                <p className="text-ink font-semibold text-base mb-1">Analytics avancées</p>
-                <p className="text-gray-400 text-sm mb-4">Funnel de conversion, délai moyen de signature, meilleur mois et efficacité de tes relances.</p>
-                <UpgradeButton plan="solo" label={`Passer Solo, ${grille("solo").mensuel}€/mois`} />
-              </div>
-            </div>
+              </ul>
+              <p className="text-[13px] text-gray-400">
+                {du.creances.length > 5 ? <Link href="/invoices" className="hover:text-ink">Et {du.creances.length - 5} autres factures. </Link> : null}
+                {vieux === 0 ? "Aucune facture en retard de plus de 30 jours." : `${vieux} ${vieux > 1 ? "factures en retard" : "facture en retard"} de plus de 30 jours.`}
+              </p>
+            </>
+          )}
+        </Carte>
+
+        <Carte titre="En combien de jours vos clients vous paient" aux={`moyenne ${p.libelle}`} className="tb-c7">
+          {delais.clients.length === 0 ? <Vide>Aucune facture payée avec sa date de paiement sur la période.</Vide> : (
+            <>
+              <DelaisClients clients={delais.clients} delaiCourant={delais.delaiCourant} />
+              <Constat>
+                {lent
+                  ? <><b>{lent.client} paie en moyenne {jours(lent.retardMoyen!)} après l&apos;échéance.</b></>
+                  : "Vos clients paient dans les délais que vous leur accordez."}
+              </Constat>
+            </>
+          )}
+        </Carte>
+
+        <Carte
+          titre={parcours.envoyes ? `Sur ${parcours.envoyes} ${parcours.envoyes > 1 ? "devis envoyés" : "devis envoyé"}, ${parcours.signes} ${parcours.signes > 1 ? "ont été signés" : "a été signé"}` : "Vos devis"}
+          aux={p.libelle}
+          className="tb-c5"
+        >
+          {parcours.envoyes === 0 ? <Vide>Aucun devis envoyé sur la période.</Vide> : (
+            <>
+              <Parcours etapes={[
+                { valeur: parcours.envoyes, libelle: parcours.envoyes > 1 ? "envoyés" : "envoyé", sous: `${eurosEntiers(parcours.htEnvoyes)} HT` },
+                { valeur: parcours.ouverts, libelle: "ouverts par le client", sous: parcours.joursOuverture !== null ? `en ${String(parcours.joursOuverture).replace(".", ",")} ${parcours.joursOuverture > 1 ? "jours" : "jour"} en moyenne` : "au moins une fois" },
+                { valeur: parcours.signes, libelle: parcours.signes > 1 ? "signés" : "signé", sous: `${eurosEntiers(parcours.htSignes)} HT` },
+              ]} />
+              {parcours.relances.relances > 0 && (
+                <Constat>
+                  <b>Relances :</b> {phraseRelances(parcours.relances.relances, parcours.relances.signes)}
+                </Constat>
+              )}
+            </>
+          )}
+        </Carte>
+
+        <Carte titre="Chaque mois, comparé à l'an dernier" aux="encaissé, hors taxes" className="tb-c7">
+          <MoisCompare annee={annee} mois={mois} moisPrecedent={moisAvant} moisCourant={Number(aujourdhui.slice(5, 7)) - 1} />
+          <div className="tb-cle">
+            <span><i style={{ background: "var(--tb-s1)" }} />{annee}</span>
+            {moisAvant.some((v) => v > 0) ? <span><i style={{ background: "var(--tb-prev)" }} />{annee - 1}</span> : null}
           </div>
-        </div>
-      )}
+        </Carte>
+
+        <Carte titre="Ce que vos clients ont fait" aux="30 derniers jours" className="tb-c7">
+          {fil.length > 0 ? <Fil evenements={fil} long /> : <Vide>Aucun paiement, signature ou ouverture de devis ces 30 derniers jours.</Vide>}
+        </Carte>
+
+        <Carte titre="Qui fait votre chiffre d'affaires" aux={p.libelle} className="tb-c5">
+          {clients.length === 0 ? <Vide>Aucun encaissement sur la période.</Vide> : (
+            <>
+              <PartClients clients={clients} />
+              {clients.length > 1 && (
+                <Constat>
+                  <b>{clients[0].client} représente {Math.round((clients[0].montant / totalClients) * 100)} % de votre chiffre d&apos;affaires.</b>
+                  {clients[0].montant / totalClients >= 0.3 ? " Si ce client partait, vous le sentiriez fortement." : ""}
+                </Constat>
+              )}
+            </>
+          )}
+        </Carte>
+      </div>
     </div>
   );
+}
+
+/** « sur vos 3 devis relancés, 2 ont été signés », accordé au singulier et à zéro. */
+function phraseRelances(relances: number, signes: number): string {
+  if (relances === 1) return signes ? "votre devis relancé a été signé." : "votre devis relancé n'a pas encore été signé.";
+  const fin = signes === 0 ? "aucun n'a encore été signé" : signes === 1 ? "1 a été signé" : `${signes} ont été signés`;
+  return `sur vos ${relances} devis relancés, ${fin}.`;
 }

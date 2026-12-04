@@ -486,6 +486,93 @@
 }
 
 /* ─────────────────────────────────────────────────────────────────
+   GRAPHIQUES DE L'ACCUEIL ET DE L'ACTIVITE (components/graphes).
+   Portes de la maquette approuvee, sous le prefixe tb-. Couleurs : jetons
+   --tb-* definis dans .ds-app et .light .ds-app. Mouvement : une arrivee
+   unique (moins d'une seconde), puis plus rien ne bouge ; coupe si
+   l'utilisateur demande moins de mouvement.
+   ───────────────────────────────────────────────────────────────── */
+@layer components {
+  .tb-graphe { position: relative; min-width: 0; overflow-x: clip; }
+  .tb-graphe svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .tb-graphe text { fill: var(--tb-faint); font-family: inherit; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .tb-graphe text.tb-fort { fill: var(--tb-ink); font-weight: 600; }
+  .tb-graphe text.tb-lbl { fill: var(--tb-muted); }
+  .tb-cle { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--tb-muted); }
+  .tb-cle span { display: inline-flex; align-items: center; gap: 6px; }
+  .tb-cle i { display: inline-block; width: 14px; height: 8px; border-radius: 2px; }
+  .tb-cle i.tb-ligne { height: 2.5px; width: 16px; border-radius: 1px; }
+  .tb-cle i.tb-point { width: 9px; height: 9px; border-radius: 50%; }
+  .tb-cadre-graphe {
+    background: color-mix(in srgb, var(--tb-sunk) 70%, var(--tb-surface));
+    border: 1px solid var(--tb-line);
+    border-radius: 12px;
+    padding: 14px 10px 2px 6px;
+  }
+  .tb-tip {
+    position: absolute; pointer-events: none; z-index: 3; white-space: nowrap;
+    background: var(--tb-surface); color: var(--tb-ink);
+    border: 1px solid var(--tb-line-2); border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08);
+    padding: 10px 12px; min-width: 160px; font-size: 12.5px; line-height: 1.5;
+    opacity: 0; transform: translate(-50%, calc(-100% - 10px)); transition: opacity 0.1s;
+  }
+  .tb-tip .tb-r { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+  .tb-tip .tb-r:has(> .tb-x:only-child) { display: block; }
+  .tb-tip .tb-r i { width: 8px; height: 8px; border-radius: 50%; }
+  .tb-tip .tb-r span { color: var(--tb-muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .tb-tip .tb-r b { text-align: right; font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tb-tip .tb-sous span, .tb-tip .tb-sous b { font-size: 12px; }
+  .tb-tip .tb-sous b { font-weight: 500; }
+  .tb-tip .tb-x { color: var(--tb-muted); font-size: 12px; }
+  .tb-tip .tb-r:first-child .tb-x { color: var(--tb-ink); font-weight: 600; font-size: 12.5px; }
+  .tb-barre-age { display: flex; gap: 3px; height: 44px; }
+  .tb-barre-age span {
+    border-radius: 10px; font-weight: 600; display: flex; flex-direction: column; align-items: flex-start;
+    justify-content: center; padding: 0 12px; gap: 1px; line-height: 1.15; min-width: 0; overflow: hidden;
+    white-space: nowrap; transform-origin: left;
+  }
+  .tb-barre-age em { font-style: normal; font-size: 11.5px; font-weight: 500; opacity: 0.92; }
+  .tb-barre-age b { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tb-barre-age.tb-vide { background: var(--tb-sunk); border-radius: 10px; align-items: center; padding: 0 12px; font-size: 13px; color: var(--tb-muted); }
+  .tb-part { display: flex; align-items: center; gap: 22px; }
+  .tb-part svg { flex: none; width: 176px; height: 176px; }
+  .tb-part.tb-part-etroit { flex-direction: column; align-items: stretch; }
+  .tb-part.tb-part-etroit svg { align-self: center; }
+  .tb-legende {
+    list-style: none; margin: 0; padding: 0 6px 0 0; flex: 1; min-width: 0; display: flex; flex-direction: column;
+    max-height: 204px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  }
+  .tb-legende li {
+    display: grid; grid-template-columns: 10px minmax(0, 1fr) 44px; gap: 10px; align-items: center;
+    padding: 8px 4px; border-top: 1px solid var(--tb-line); font-size: 13.5px; cursor: default;
+    border-radius: 6px; transition: background 0.12s;
+  }
+  .tb-legende li:first-child { border-top: 0; }
+  .tb-legende li.tb-vu { background: var(--tb-sunk); }
+  .tb-legende i { width: 10px; height: 10px; border-radius: 3px; }
+  .tb-legende span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-legende b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .tb-nb-clients { font-size: 12.5px; color: var(--tb-muted); margin-top: 8px; }
+
+  /* Arrivee unique : fin « backwards », pour que l'etat de repos reste celui du style
+     (sinon l'animation figee ecraserait l'estompage au survol). */
+  .tb-entre { animation: tb-entre 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .tb-pousse { animation: tb-pousse 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; transform-box: fill-box; transform-origin: 50% 100%; }
+  .tb-etire-x { animation: tb-etire-x 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; transform-box: fill-box; transform-origin: 0 50%; }
+  .tb-trace { stroke-dasharray: 1; animation: tb-trace 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) backwards; }
+  .tb-apparait { animation: tb-apparait 0.4s ease-out backwards; }
+  @keyframes tb-entre { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes tb-etire-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes tb-pousse { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+  @keyframes tb-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes tb-apparait { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .tb-entre, .tb-pousse, .tb-etire-x, .tb-trace, .tb-apparait { animation: none; }
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
    REGLES PROPRES A DEVISO, dans la couche utilities.
 
    Sous Tailwind 3, ces regles suivaient les utilitaires dans une feuille
@@ -661,6 +748,13 @@ html:has(.ds-app.accueil), body:has(.ds-app.accueil) { background-color: #0E1512
   --dng-600: 185 58 46; --dng-700: 150 46 37; --dng-800: 105 32 26; --dng-900: 62 23 20; --dng-950: 42 15 13;
   --inf-50: 236 243 248; --inf-100: 214 230 240; --inf-200: 186 213 230; --inf-300: 166 201 224; --inf-400: 116 169 204; --inf-500: 86 144 184;
   --inf-600: 60 107 136; --inf-700: 47 85 108; --inf-800: 35 63 80; --inf-900: 25 45 57; --inf-950: 16 30 38;
+  /* Graphiques (components/graphes) : palette de series, puis les jetons de l'app
+     reutilises pour que les courbes suivent le theme. */
+  --tb-s1: #338ced; --tb-s2: #e76624; --tb-s3: #00a888; --tb-s4: #d28e05; --tb-s5: #e24d8b; --tb-s6: #0aac23; --tb-s7: #9887ef; --tb-s8: #eb6263;
+  --tb-warn: rgb(var(--warn-400)); --tb-warn-tint: rgb(var(--warn-900)); --tb-warn-ink: rgb(var(--warn-200));
+  --tb-surface: var(--ds-surface); --tb-sunk: var(--nav-creux); --tb-line: var(--ds-border); --tb-line-2: rgba(255, 255, 255, 0.14);
+  --tb-grid: rgba(255, 255, 255, 0.06); --tb-ink: rgb(var(--ink)); --tb-muted: rgb(var(--n-400)); --tb-faint: rgb(var(--n-500));
+  --tb-prev: #45524B; --tb-acc: rgb(var(--acc-400));
 }
 .light .ds-app {
   --nav-panneau: #FFFFFF; --nav-creux: #F1F3EE; --nav-actif: #FFFFFF;
@@ -683,6 +777,11 @@ html:has(.ds-app.accueil), body:has(.ds-app.accueil) { background-color: #0E1512
   --dng-600: 185 58 46; --dng-700: 150 46 37; --dng-800: 244 210 205; --dng-900: 248 225 222; --dng-950: 252 239 237;
   --inf-50: 16 30 38; --inf-100: 25 45 57; --inf-200: 47 85 108; --inf-300: 60 107 136; --inf-400: 60 107 136; --inf-500: 74 125 158;
   --inf-600: 60 107 136; --inf-700: 47 85 108; --inf-800: 210 224 233; --inf-900: 226 234 240; --inf-950: 238 243 247;
+  --tb-s1: #257de0; --tb-s2: #f47230; --tb-s3: #00b894; --tb-s4: #f2a600; --tb-s5: #ee7fac; --tb-s6: #008a17; --tb-s7: #6a4ce2; --tb-s8: #ec4647;
+  --tb-warn: rgb(var(--warn-500)); --tb-warn-tint: rgb(var(--warn-900)); --tb-warn-ink: rgb(var(--warn-700));
+  --tb-surface: var(--ds-surface); --tb-sunk: var(--ds-elevated); --tb-line: var(--ds-border); --tb-line-2: #D3D8CD;
+  --tb-grid: #E8EBE4; --tb-ink: rgb(var(--ink)); --tb-muted: rgb(var(--n-400)); --tb-faint: #7F8A84;
+  --tb-prev: #B3BCB6; --tb-acc: rgb(var(--acc-400));
 }
 
 /* Typographie de l'app : Hanken Grotesk partout, titres compris, comme le
