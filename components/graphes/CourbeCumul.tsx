@@ -93,6 +93,14 @@ export function CourbeCumul({ annee, jours, joursPrecedent, prevision, seuil }: 
         lignes.push({ texte: `${pct > 0 ? "+" : ""}${pct} % sur un an` });
       }
     }
+    // Chiffre d'affaires du mois survolé (à ce jour pour le mois en cours), et le même mois l'an dernier.
+    const m = new Date(Date.UTC(annee, 0, 1 + k)).getUTCMonth();
+    const avant = (cumul: (j: number) => number) => (m === 0 ? 0 : cumul(finMois[m - 1] - 1));
+    const finM = Math.min(finMois[m] - 1, aujourdhui);
+    const nomMois = new Date(Date.UTC(annee, m, 1)).toLocaleDateString("fr-FR", { month: "long", timeZone: "UTC" });
+    const enCours = finMois[m] - 1 > aujourdhui;
+    lignes.push({ texte: `CA de ${nomMois}${enCours ? ", à ce jour" : ""}`, valeur: eurosEntiers(jours[finM] - avant((j) => jours[j])) });
+    if (aPrec) lignes.push({ texte: `${nomMois} ${annee - 1}`, valeur: eurosEntiers(prec(finMois[m] - 1) - avant(prec)), sous: true });
     const k2 = r.width / W;
     setSurvol(k);
     setTip({ x: xs(k + 1) * k2, y: (Math.min(ys(a), aPrec ? ys(p) : Infinity) - 8) * k2, lignes });
@@ -113,6 +121,11 @@ export function CourbeCumul({ annee, jours, joursPrecedent, prevision, seuil }: 
           {Array.from({ length: 6 }, (_, j) => 2 * j + 1).map((i) => (
             <rect key={i} x={xs(debMois(i))} y={T} width={xs(finMois[i]) - xs(debMois(i))} height={H - T - B} fill="var(--tb-ink)" opacity={0.018} />
           ))}
+          {/* Survol : le bloc du mois pointé ressort en gris. */}
+          {survol !== null && (() => {
+            const m = new Date(Date.UTC(annee, 0, 1 + survol)).getUTCMonth();
+            return <rect x={xs(debMois(m)) + 1} y={T} width={xs(finMois[m]) - xs(debMois(m)) - 2} height={H - T - B} rx={6} fill="var(--tb-ink)" opacity={0.06} />;
+          })()}
           {graduations.map((v, i) => (
             <g key={v}>
               <line x1={L} x2={W - R} y1={ys(v)} y2={ys(v)} stroke={v ? "var(--tb-grid)" : "var(--tb-line-2)"} />
