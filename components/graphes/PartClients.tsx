@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { eurosEntiers } from "@/lib/format";
 import type { Apport } from "@/lib/tableau-de-bord";
 import { couleurClient, Repere, useDefilement, useLargeur } from "./outils";
@@ -12,6 +12,32 @@ export type PartClientsProps = {
 const D = 176;
 const RAYON = 68;
 const EPAISSEUR = 24;
+
+/**
+ * Nom du client pour le centre de l'anneau : deux lignes de 13 caractères au plus,
+ * coupées entre les mots, avec « … » si le nom est plus long. Ainsi il tient
+ * toujours dans le trou, quelle que soit la taille de l'anneau.
+ */
+const PAR_LIGNE = 13;
+/** Largeur utile d'une ligne dans le trou de l'anneau, en unités du dessin (trou de 112). */
+const LARGEUR_TROU = 84;
+function enLignes(nom: string): string[] {
+  const lignes: string[] = [];
+  let reste = nom.trim();
+  while (reste && lignes.length < 2) {
+    if (reste.length <= PAR_LIGNE) { lignes.push(reste); reste = ""; break; }
+    const coupe = reste.lastIndexOf(" ", PAR_LIGNE);
+    const n = coupe > 3 ? coupe : PAR_LIGNE;
+    lignes.push(reste.slice(0, n).trim());
+    reste = reste.slice(n).trim();
+  }
+  if (reste) {
+    // La dernière ligne reprend la suite du nom jusqu'à la limite, puis « … ».
+    const suite = `${lignes[lignes.length - 1]} ${reste}`;
+    lignes[lignes.length - 1] = `${suite.slice(0, PAR_LIGNE - 1).trimEnd()}…`;
+  }
+  return lignes;
+}
 
 const pourcent = (p: number) => (p * 100 < 1 ? "< 1 %" : `${Math.round(p * 100)} %`);
 
@@ -39,9 +65,28 @@ export function PartClients({ clients }: PartClientsProps) {
   // Défilement de la liste : à la molette ou en cliquant-glissant ; le repère à droite est seulement visuel.
   const { ref: listeRef, repere, handlers } = useDefilement<HTMLUListElement>([liste.length]);
 
-  const nom = (n: string) => (n.length > 18 ? `${n.slice(0, 17)}…` : n);
   const centreGrand = liste.length ? pourcent(actif === null ? liste[0].montant / total : arcs[actif].part) : "0 %";
-  const centrePetit = liste.length ? (actif === null ? "1er client" : nom(liste[actif].client)) : "aucun client";
+  const centrePetit = liste.length ? (actif === null ? ["1er client"] : enLignes(liste[actif].client)) : ["aucun client"];
+  // Le chiffre remonte quand le nom prend deux lignes : l'ensemble reste centré dans le trou.
+  const decale = centrePetit.length > 1 ? -7 : 0;
+
+  // Garde-fou : une ligne plus large que le trou (lettres larges, majuscules) est resserrée pour y tenir.
+  const centreRef = useRef<SVGGElement>(null);
+  const cle = centrePetit.join("|");
+  useLayoutEffect(() => {
+    centreRef.current?.querySelectorAll("text").forEach((t) => {
+      t.removeAttribute("textLength");
+      t.removeAttribute("lengthAdjust");
+      try {
+        if (t.getComputedTextLength() > LARGEUR_TROU) {
+          t.setAttribute("textLength", String(LARGEUR_TROU));
+          t.setAttribute("lengthAdjust", "spacingAndGlyphs");
+        }
+      } catch {
+        /* mesure indisponible : la coupe à 13 caractères suffit */
+      }
+    });
+  }, [cle]);
 
   return (
     <div className="tb-graphe tb-remplit" ref={boite}>
@@ -66,12 +111,16 @@ export function PartClients({ clients }: PartClientsProps) {
               onPointerLeave={() => setActif(null)}
             />
           ))}
-          <text x={D / 2} y={D / 2 + 4} textAnchor="middle" style={{ fontSize: "26px", fontWeight: 650, fill: "var(--tb-ink)", letterSpacing: "-.02em" }}>
+          <text x={D / 2} y={D / 2 + 4 + decale} textAnchor="middle" style={{ fontSize: "26px", fontWeight: 650, fill: "var(--tb-ink)", letterSpacing: "-.02em" }}>
             {centreGrand}
           </text>
-          <text x={D / 2} y={D / 2 + 22} textAnchor="middle" style={{ fontSize: "11.5px", fill: "var(--tb-muted)" }}>
-            {centrePetit}
-          </text>
+          <g ref={centreRef}>
+            {centrePetit.map((ligne, k) => (
+              <text key={k} x={D / 2} y={D / 2 + 21 + decale + k * 13} textAnchor="middle" style={{ fontSize: "11px", fill: "var(--tb-muted)" }}>
+                {ligne}
+              </text>
+            ))}
+          </g>
         </svg>
         {liste.length > 0 && (
           // La liste prend toute la hauteur de la carte et défile au-delà.
