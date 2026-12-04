@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { eurosEntiers } from "@/lib/format";
 import type { Apport } from "@/lib/tableau-de-bord";
 import { couleurClient, useLargeur } from "./outils";
@@ -35,6 +35,50 @@ export function PartClients({ clients }: PartClientsProps) {
     cumul += part;
     return arc;
   });
+
+  // Défilement de la liste : à la molette (natif) ou en cliquant-glissant dessus.
+  // La barre à droite n'est qu'un repère : elle montre qu'il y a d'autres clients plus bas.
+  const listeRef = useRef<HTMLUListElement>(null);
+  const [repere, setRepere] = useState<{ haut: number; taille: number } | null>(null);
+  const glisse = useRef<{ y: number; depart: number; bouge: boolean } | null>(null);
+
+  const majRepere = useCallback(() => {
+    const ul = listeRef.current;
+    if (!ul) return;
+    const { scrollHeight: total, clientHeight: vue, scrollTop } = ul;
+    if (total <= vue + 1) return setRepere(null);
+    const taille = Math.max((vue / total) * 100, 12);
+    setRepere({ haut: (scrollTop / (total - vue)) * (100 - taille), taille });
+  }, []);
+
+  useEffect(() => {
+    majRepere();
+    const ul = listeRef.current;
+    if (!ul || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(majRepere);
+    ro.observe(ul);
+    return () => ro.disconnect();
+  }, [majRepere, liste.length]);
+
+  function appuie(e: React.PointerEvent<HTMLUListElement>) {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    glisse.current = { y: e.clientY, depart: e.currentTarget.scrollTop, bouge: false };
+  }
+  function deplace(e: React.PointerEvent<HTMLUListElement>) {
+    const g = glisse.current;
+    if (!g) return;
+    const dy = e.clientY - g.y;
+    if (!g.bouge && Math.abs(dy) < 3) return;
+    if (!g.bouge) {
+      g.bouge = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    e.currentTarget.scrollTop = g.depart - dy;
+  }
+  function relache(e: React.PointerEvent<HTMLUListElement>) {
+    if (glisse.current?.bouge && e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    glisse.current = null;
+  }
 
   const nom = (n: string) => (n.length > 18 ? `${n.slice(0, 17)}…` : n);
   const centreGrand = liste.length ? pourcent(actif === null ? liste[0].montant / total : arcs[actif].part) : "0 %";
@@ -72,8 +116,16 @@ export function PartClients({ clients }: PartClientsProps) {
         </svg>
         {liste.length > 0 && (
           // La liste prend toute la hauteur de la carte et défile au-delà.
-          <div className="tb-legende-boite">
-            <ul className="tb-legende">
+          <div className={repere ? "tb-legende-boite tb-defile" : "tb-legende-boite"}>
+            <ul
+              ref={listeRef}
+              className="tb-legende"
+              onScroll={majRepere}
+              onPointerDown={appuie}
+              onPointerMove={deplace}
+              onPointerUp={relache}
+              onPointerCancel={relache}
+            >
               {arcs.map((a) => (
                 <li key={a.i} className={actif === a.i ? "tb-vu" : undefined} onPointerEnter={() => setActif(a.i)} onPointerLeave={() => setActif(null)}>
                   <i style={{ background: a.couleur }} />
@@ -82,6 +134,11 @@ export function PartClients({ clients }: PartClientsProps) {
                 </li>
               ))}
             </ul>
+            {repere && (
+              <span className="tb-repere" aria-hidden>
+                <i style={{ top: `${repere.haut}%`, height: `${repere.taille}%` }} />
+              </span>
+            )}
           </div>
         )}
       </div>

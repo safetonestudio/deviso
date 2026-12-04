@@ -168,8 +168,9 @@ export function Parcours({ etapes }: { etapes: { valeur: number; libelle: string
               <span className="tb-pas-s">{e.sous}</span>
               {/* Part des devis envoyés arrivés à cette étape */}
               <span className="tb-pas-part">
-                <span className="tb-pas-jauge" aria-hidden><i style={{ width: `${part}%` }} /></span>
                 <span>{i === 0 ? "100 %" : `${part} % des envoyés`}</span>
+                {/* La jauge en dernier : collée au bas de la case, elle s'aligne d'une case à l'autre */}
+                <span className="tb-pas-jauge" aria-hidden><i style={{ width: `${part}%` }} /></span>
               </span>
             </div>
           </div>
