@@ -3,7 +3,13 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Sun, Moon } from "lucide-react";
 
-const THEME_KEY = "deviso_theme";
+/**
+ * Clé du choix de thème. Changée le 04/12/2026 (ancienne : "deviso_theme") pour
+ * que tout le monde reparte en mode clair, le thème par défaut : un « sombre »
+ * choisi avant cette date est oublié. Un nouveau choix reste retenu ensuite.
+ */
+const THEME_KEY = "deviso_theme_v2";
+const ANCIENNE_CLE = "deviso_theme";
 type Theme = "dark" | "light";
 
 interface ThemeCtx {
@@ -46,6 +52,7 @@ export function DashboardThemeProvider({
     let saved: Theme = "light";
     try {
       saved = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+      localStorage.removeItem(ANCIENNE_CLE);
     } catch {}
     setTheme(saved);
     applyTheme(saved);
