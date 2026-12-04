@@ -80,7 +80,6 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const signesNonFactures = devis.filter((d) => d.status === "signed" && !factures_.has(d.id));
   const signesNonFacturesHt = signesNonFactures.reduce((s, d) => s + (d.total_ht ?? d.total_ttc ?? 0), 0);
   const clients = partClients(lignes, p);
-  const totalClients = clients.reduce((s, c) => s + c.montant, 0);
   const fil = filActivite(factures, devis, aujourdhui).slice(0, 8);
   const lent = delais.clients.filter((c) => (c.retardMoyen ?? 0) > 0).sort((a, b) => (b.retardMoyen ?? 0) - (a.retardMoyen ?? 0))[0];
   const mois = caMensuelHt(factures, annee);
@@ -222,17 +221,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
         </Carte>
 
         <Carte titre="Qui fait votre chiffre d'affaires" aux={p.libelle} className="tb-c5">
-          {clients.length === 0 ? <Vide>Aucun encaissement sur la période.</Vide> : (
-            <>
-              <PartClients clients={clients} />
-              {clients.length > 1 && (
-                <Constat>
-                  <b>{clients[0].client} représente {Math.round((clients[0].montant / totalClients) * 100)} % de votre chiffre d&apos;affaires.</b>
-                  {clients[0].montant / totalClients >= 0.3 ? " Si ce client partait, vous le sentiriez fortement." : ""}
-                </Constat>
-              )}
-            </>
-          )}
+          {clients.length === 0 ? <Vide>Aucun encaissement sur la période.</Vide> : <PartClients clients={clients} />}
         </Carte>
       </div>
     </div>
