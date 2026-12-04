@@ -119,7 +119,7 @@ export function FluxSemaines({ semaines }: FluxSemainesProps) {
         {actif !== null && <rect x={L + actif * bw + 2} y={6} width={bw - 4} height={base - 6} rx={8} fill="var(--tb-ink)" opacity={0.05} />}
         {semaines.map((s, i) => {
           const cx = L + i * bw + bw / 2;
-          const w = Math.min(30, bw * 0.62);
+          const w = Math.min(64, bw * 0.7);
           const x0 = cx - w / 2;
           let haut = base;
           const segments: { v: number; fill: string }[] = [

@@ -23,6 +23,7 @@ import {
   type Echeance,
 } from "@/lib/tableau-de-bord";
 import { Agenda, Bande, Carte, Constat, Fil, ListeActions, Vide } from "@/components/tableau-de-bord/Blocs";
+import { ListeDefilante } from "@/components/graphes/ListeDefilante";
 import { CourbeCumul } from "@/components/graphes/CourbeCumul";
 
 const MOIS_LONG = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -141,7 +142,7 @@ export default async function DashboardPage() {
     });
   }
   agenda.sort((a, b) => a.date.localeCompare(b.date));
-  const fil = filActivite(factures, devis, aujourdhui).slice(0, 4);
+  const fil = filActivite(factures, devis, aujourdhui);
 
   // ── Phrase du jour ──
   const jourTexte = now.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
@@ -258,13 +259,12 @@ export default async function DashboardPage() {
         {/* ── À faire ── */}
         <Carte titre="À faire" aux={actions.total > 0 ? `${actions.total} ${actions.total > 1 ? "actions" : "action"}` : undefined} className={isMember ? "tb-c12" : "tb-c4"}>
           {actions.total > 0
-            ? <ListeActions actions={actions.actions.slice(0, isMember ? 6 : 4)} />
+            ? (
+              <ListeDefilante nombre={actions.actions.length} hauteurMin={Math.min(actions.actions.length * 94, 380)}>
+                <ListeActions actions={actions.actions} />
+              </ListeDefilante>
+            )
             : <Vide>Rien ne vous attend : vos factures sont à jour et vos devis ont une réponse.</Vide>}
-          {actions.total > (isMember ? 6 : 4) && (
-            <Link href="/notifications" className="text-[13px] font-medium text-gray-400 hover:text-ink">
-              Et {actions.total - (isMember ? 6 : 4)} autres
-            </Link>
-          )}
         </Carte>
       </div>
 
@@ -292,14 +292,22 @@ export default async function DashboardPage() {
 
       <div className="tb-grille">
         <Carte titre="À venir" aux="dans les 60 prochains jours" className="tb-c7">
-          {agenda.length > 0 ? <Agenda echeances={agenda.slice(0, 5)} /> : <Vide>Aucune échéance de devis ou de facture dans les 60 prochains jours.</Vide>}
+          {agenda.length > 0 ? (
+            <ListeDefilante nombre={agenda.length} hauteurMin={Math.min(agenda.length * 62, 320)}>
+              <Agenda echeances={agenda} />
+            </ListeDefilante>
+          ) : <Vide>Aucune échéance de devis ou de facture dans les 60 prochains jours.</Vide>}
         </Carte>
         <Carte
           titre="Récemment"
           aux={!isMember && isPaid ? <Link href="/stats" className="font-medium hover:text-ink">Voir l&apos;activité</Link> : "30 derniers jours"}
           className="tb-c5"
         >
-          {fil.length > 0 ? <Fil evenements={fil} /> : <Vide>Aucun paiement, signature ou ouverture de devis ces 30 derniers jours.</Vide>}
+          {fil.length > 0 ? (
+            <ListeDefilante nombre={fil.length} hauteurMin={Math.min(fil.length * 48, 320)}>
+              <Fil evenements={fil} />
+            </ListeDefilante>
+          ) : <Vide>Aucun paiement, signature ou ouverture de devis ces 30 derniers jours.</Vide>}
         </Carte>
       </div>
 

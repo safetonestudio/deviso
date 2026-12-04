@@ -5,7 +5,7 @@
  * Portés de la maquette approuvée ; les couleurs viennent des jetons --tb-*
  * (app/globals.css), donc elles suivent le thème clair ou sombre.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as PointerEventReact, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as PointerEventReact, type ReactNode, type RefObject } from "react";
 import { eurosEntiers } from "@/lib/format";
 
 // ── Dessin ──────────────────────────────────────────────────────────────────
@@ -135,6 +135,7 @@ export function useDefilement<T extends HTMLElement>(deps: unknown[] = []) {
   const ref = useRef<T>(null);
   const [repere, setRepere] = useState<{ haut: number; taille: number } | null>(null);
   const glisse = useRef<{ y: number; depart: number; bouge: boolean } | null>(null);
+  const vientDeGlisser = useRef(false);
 
   const maj = useCallback(() => {
     const el = ref.current;
@@ -174,8 +175,18 @@ export function useDefilement<T extends HTMLElement>(deps: unknown[] = []) {
       e.currentTarget.scrollTop = g.depart - dy;
     },
     onPointerUp(e: PointerEventReact<T>) {
-      if (glisse.current?.bouge && e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      const bouge = !!glisse.current?.bouge;
+      if (bouge && e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
       glisse.current = null;
+      // Après un glisser, le clic qui suit n'ouvre pas le lien sous la souris.
+      vientDeGlisser.current = bouge;
+      if (bouge) setTimeout(() => (vientDeGlisser.current = false), 0);
+    },
+    onClickCapture(e: MouseEvent) {
+      if (!vientDeGlisser.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      vientDeGlisser.current = false;
     },
     onPointerCancel() {
       glisse.current = null;

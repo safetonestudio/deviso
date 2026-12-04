@@ -18,6 +18,7 @@ import { BarreAnciennete } from "@/components/graphes/BarreAnciennete";
 import { DelaisClients } from "@/components/graphes/DelaisClients";
 import { MoisCompare } from "@/components/graphes/MoisCompare";
 import { PartClients } from "@/components/graphes/PartClients";
+import { ListeDefilante } from "@/components/graphes/ListeDefilante";
 
 const PERIODES: { code: CodePeriode; libelle: string }[] = [
   { code: "3m", libelle: "3 mois" },
@@ -80,12 +81,11 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const signesNonFactures = devis.filter((d) => d.status === "signed" && !factures_.has(d.id));
   const signesNonFacturesHt = signesNonFactures.reduce((s, d) => s + (d.total_ht ?? d.total_ttc ?? 0), 0);
   const clients = partClients(lignes, p);
-  const fil = filActivite(factures, devis, aujourdhui).slice(0, 8);
+  const fil = filActivite(factures, devis, aujourdhui);
   const lent = delais.clients.filter((c) => (c.retardMoyen ?? 0) > 0).sort((a, b) => (b.retardMoyen ?? 0) - (a.retardMoyen ?? 0))[0];
   const mois = caMensuelHt(factures, annee);
   const moisAvant = caMensuelHt(factures, annee - 1);
   const libelleAnnee = String(annee);
-  const vieux = du.creances.filter((c) => c.retard > 30).length;
 
   return (
     <div className="tb-ecran w-full">
@@ -147,10 +147,11 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
           {du.creances.length === 0 ? <Vide>Aucune facture en attente de paiement.</Vide> : (
             <>
               <BarreAnciennete aVenir={du.aVenir} enRetard={du.enRetard} />
+              <ListeDefilante nombre={du.creances.length} hauteurMin={Math.min(du.creances.length * 62, 310)}>
               <ul className="flex flex-col">
-                {du.creances.slice(0, 5).map((c) => (
+                {du.creances.map((c) => (
                   <li key={c.id} className="border-t border-ds-border first:border-t-0">
-                    <Link href={`/invoices/${c.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-center py-[11px] hover:bg-ds-elevated rounded-lg -mx-2 px-2">
+                    <Link href={`/invoices/${c.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-center py-[11px] hover:bg-ds-elevated rounded-lg px-2">
                       <div className="flex gap-2.5 items-start min-w-0">
                         <span className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${c.retard > 0 ? "bg-[var(--tb-warn)]" : "bg-[var(--tb-s1)]"}`} aria-hidden />
                         <div className="min-w-0">
@@ -166,10 +167,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
                   </li>
                 ))}
               </ul>
-              <p className="text-[13px] text-gray-400">
-                {du.creances.length > 5 ? <Link href="/invoices" className="hover:text-ink">Et {du.creances.length - 5} autres factures. </Link> : null}
-                {vieux === 0 ? "Aucune facture en retard de plus de 30 jours." : `${vieux} ${vieux > 1 ? "factures en retard" : "facture en retard"} de plus de 30 jours.`}
-              </p>
+              </ListeDefilante>
             </>
           )}
         </Carte>
@@ -221,7 +219,11 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
         </Carte>
 
         <Carte titre="Ce que vos clients ont fait" aux="30 derniers jours" className="tb-c7">
-          {fil.length > 0 ? <Fil evenements={fil} long /> : <Vide>Aucun paiement, signature ou ouverture de devis ces 30 derniers jours.</Vide>}
+          {fil.length > 0 ? (
+            <ListeDefilante nombre={fil.length} hauteurMin={Math.min(fil.length * 62, 360)}>
+              <Fil evenements={fil} long />
+            </ListeDefilante>
+          ) : <Vide>Aucun paiement, signature ou ouverture de devis ces 30 derniers jours.</Vide>}
         </Carte>
 
         <Carte titre="Qui fait votre chiffre d'affaires" aux={p.libelle} className="tb-c5">

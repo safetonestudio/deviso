@@ -39,7 +39,8 @@ export function MoisCompare({ annee, mois, moisPrecedent, moisCourant }: MoisCom
   const p = (i: number) => Math.max(0, moisPrecedent[i] ?? 0);
   const aPrec = moisPrecedent.some((x) => x > 0);
   const maxV = Math.max(1, ...Array.from({ length: 12 }, (_, i) => Math.max(i <= moisCourant ? v(i) : 0, aPrec ? p(i) : 0)));
-  const ech = echelle(maxV, 2);
+  // Haut de l'axe au plus près du meilleur mois, pour que les barres prennent la hauteur.
+  const ech = echelle(maxV, 4, 1.04);
   const y = (val: number) => ((H - T - B) * val) / ech.haut;
   const graduations = [0, ech.haut / 2, ech.haut];
   const format = ech.haut >= 100000 ? axeEuros : axeEurosPlein;
@@ -91,8 +92,8 @@ export function MoisCompare({ annee, mois, moisPrecedent, moisCourant }: MoisCom
         {actif !== null && <rect x={L + actif * bw + 1} y={T - 8} width={bw - 2} height={base - T + 8} rx={8} fill="var(--tb-ink)" opacity={0.05} />}
         {Array.from({ length: 12 }, (_, i) => {
           const cx = L + i * bw + bw / 2;
-          const wf = Math.min(30, bw * 0.7);
-          const w = Math.min(16, bw * 0.4);
+          const wf = Math.min(88, bw * 0.8);
+          const w = Math.min(60, bw * 0.56);
           const courant = i === moisCourant;
           return (
             <g key={i}>

@@ -541,6 +541,16 @@
   }
   .tb-delais-defile::-webkit-scrollbar { display: none; }
   .tb-delais-defile.tb-defile { cursor: grab; overscroll-behavior: contain; }
+
+  /* Liste défilante d'une carte (créances) : remplit la hauteur restante */
+  .tb-liste-boite { flex: 1; position: relative; min-height: 0; }
+  .tb-liste-defile { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; }
+  .tb-liste-defile::-webkit-scrollbar { display: none; }
+  .tb-liste-boite.tb-defile .tb-liste-defile { padding-right: 18px; cursor: grab; overscroll-behavior: contain; user-select: none; }
+  .tb-liste-boite.tb-defile .tb-liste-defile:active { cursor: grabbing; }
+  .tb-liste-boite.tb-defile .tb-liste-defile a { -webkit-user-drag: none; }
+  /* Dans une liste défilante, les lignes restent dans la boîte (pas de marge négative rognée) */
+  .tb-liste-defile .tb-fil a, .tb-liste-defile .tb-agenda-ligne { margin-left: 0; margin-right: 0; }
   .tb-delais-defile.tb-defile:active { cursor: grabbing; }
   .tb-delais-corps:has(.tb-defile) .tb-delais-ligne { grid-template-columns: minmax(120px, 30%) minmax(0, 1fr) 72px 10px; }
   .tb-delais-client { height: 40px; }
