@@ -69,8 +69,13 @@ a.tb-agenda-ligne:hover { background: var(--tb-sunk); }
 .tb-pas-jauge i { display: block; height: 100%; border-radius: 3px; background: var(--tb-s1); }
 .tb-pas-fin .tb-pas-jauge i { background: var(--tb-s3); }
 .tb-remplit > .tb-parcours { flex: 1; }
-.tb-remplit > .tb-parcours .tb-pas { padding: 16px; }
-.tb-remplit > .tb-parcours .tb-pas b { font-size: 34px; }
+/* Carte pleine hauteur : textes centrés et agrandis, jauge au bas de la case */
+.tb-remplit > .tb-parcours .tb-pas { padding: 22px 18px 18px; align-items: center; text-align: center; gap: 4px; }
+.tb-remplit > .tb-parcours .tb-pas b { font-size: 46px; line-height: 1.05; }
+.tb-remplit > .tb-parcours .tb-pas-l { font-size: 16px; }
+.tb-remplit > .tb-parcours .tb-pas-s { font-size: 14px; }
+.tb-remplit > .tb-parcours .tb-pas-part { align-self: stretch; font-size: 14px; gap: 8px; }
+.tb-remplit > .tb-parcours .tb-pas-jauge { height: 8px; border-radius: 4px; }
 .tb-fleche { display: flex; align-items: center; justify-content: center; color: var(--tb-faint); font-size: 16px; }
 @container (max-width: 560px) {
   .tb-parcours { grid-template-columns: 1fr; gap: 4px; }
@@ -78,6 +83,9 @@ a.tb-agenda-ligne:hover { background: var(--tb-sunk); }
   .tb-pas { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; align-items: center; }
   .tb-pas b { grid-row: span 2; }
   .tb-pas-part { grid-column: 1 / -1; padding-top: 8px; }
+  /* Sur téléphone, les cases s'empilent : on revient au texte à gauche */
+  .tb-remplit > .tb-parcours .tb-pas { text-align: left; padding: 14px; grid-template-columns: 56px minmax(0, 1fr); }
+  .tb-remplit > .tb-parcours .tb-pas b { font-size: 34px; }
 }
 
 /* Sélecteur de période */

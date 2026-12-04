@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import type { DelaiClient } from "@/lib/tableau-de-bord";
-import { barreH, couleurClient, Infobulle, Pastille, useLargeur, type LigneTip, type TipEtat } from "./outils";
+import { couleurClient, Infobulle, Repere, useDefilement, type LigneTip, type TipEtat } from "./outils";
 
 export type DelaisClientsProps = {
   clients: DelaiClient[];
@@ -17,114 +17,114 @@ export type DelaisClientsProps = {
 
 const jours = (n: number) => `${n} jour${n > 1 ? "s" : ""}`;
 
-/** En combien de jours chaque client vous paie, face à votre délai. */
+/**
+ * En combien de jours chaque client vous paie, face à votre délai.
+ * En HTML (et non en SVG) pour que les lignes défilent sous l'axe et la pastille,
+ * qui restent en place : au-delà de 8 clients, la liste se fait défiler.
+ */
 export function DelaisClients({ clients, delaiCourant, ordreClients = [] }: DelaisClientsProps) {
   const boite = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-  const largeur = useLargeur(boite, 620);
   const [tip, setTip] = useState<TipEtat | null>(null);
+  const { ref: defile, repere, handlers } = useDefilement<HTMLDivElement>([clients.length]);
 
-  const W = Math.max(300, largeur);
-  const etroit = W < 480;
-  // Colonne des noms, puis un écart, puis le cadre du graphique.
-  const NOMS = etroit ? 112 : 168;
-  const ECART = etroit ? 10 : 16;
-  const PAD = 12;
-  const L = NOMS + ECART + PAD;
-  const R = (etroit ? 58 : 76) + PAD;
-  const row = 38;
-  const T = 30;
-  const BAS = 22;
-  const H = clients.length * row + T + BAS;
+  if (!clients.length) return <div className="tb-graphe" ref={boite} />;
+
+  // L'échelle s'arrête un cran au-dessus du plus long délai (ou du vôtre) : les barres occupent la largeur.
   const plusGrand = Math.max(0, ...clients.map((c) => c.jours), delaiCourant ?? 0);
-  const xMax = Math.max(60, Math.ceil(plusGrand / 15) * 15);
-  const x = (d: number) => L + (d / xMax) * (W - L - R);
+  const xMax = Math.max(30, Math.ceil((plusGrand * 1.2) / 15) * 15);
   let pas = 15;
   while (xMax / pas > 6) pas *= 2;
   const reperes: number[] = [];
-  for (let d = 0; d <= xMax; d += pas) if (d !== delaiCourant) reperes.push(d);
-  if (!reperes.includes(xMax) && xMax !== delaiCourant) reperes.push(xMax);
-
-  if (!clients.length) return <div className="tb-graphe" ref={boite} />;
+  for (let d = 0; d <= xMax; d += pas) reperes.push(d);
+  if (reperes[reperes.length - 1] !== xMax) reperes.push(xMax);
+  const pct = (d: number) => `${(d / xMax) * 100}%`;
 
   const couleur = (nom: string, i: number) => {
     const rang = ordreClients.indexOf(nom);
     return couleurClient(rang >= 0 ? rang : ordreClients.length + i);
   };
 
-  const cadreX = NOMS + ECART;
-  const cadreW = W - R + PAD - cadreX;
-  const hautCadre = T - 6;
-  const basCadre = H - BAS;
-
-  function survole(i: number, cy: number) {
+  function survole(i: number, ligne: HTMLElement) {
     const c = clients[i];
-    const svg = svgRef.current;
-    const k = svg ? svg.getBoundingClientRect().width / W : 1;
+    const b = boite.current;
+    const barreEl = ligne.querySelector<HTMLElement>(".tb-delais-barre");
+    if (!b || !barreEl) return;
+    const rb = b.getBoundingClientRect();
+    const r = barreEl.getBoundingClientRect();
     const retard = c.retardMoyen !== null && c.retardMoyen > 0;
     const lignes: LigneTip[] = [
       { texte: c.client },
       { texte: `en moyenne, sur ${c.factures} facture${c.factures > 1 ? "s" : ""}`, couleur: couleur(c.client, i), valeur: jours(c.jours) },
     ];
     if (c.retardMoyen !== null) lignes.push({ texte: retard ? `${jours(Math.round(c.retardMoyen))} après l'échéance` : "dans les délais" });
-    setTip({ x: x(c.jours) * k, y: (cy - 10) * k, lignes });
+    // À droite du bout de la barre : la bulle ne recouvre pas les autres barres.
+    setTip({ x: r.right - rb.left, y: r.top + r.height / 2 - rb.top, lignes, droite: true });
   }
 
   return (
-    <div className="tb-graphe" ref={boite}>
-      <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Délai moyen de paiement par client${delaiCourant !== null ? `, face à votre délai de ${jours(delaiCourant)}` : ""}`}>
-        {/* Cadre du graphique, séparé de la colonne des noms. */}
-        <rect x={cadreX} y={hautCadre} width={cadreW} height={basCadre - hautCadre} rx={10} fill="var(--tb-sunk)" stroke="var(--tb-line)" />
-        {/* Bande « dans votre délai » de 0 au délai courant. */}
-        {delaiCourant !== null && (
-          <rect x={x(0)} y={hautCadre + 1} width={x(delaiCourant) - x(0)} height={basCadre - hautCadre - 2} fill="color-mix(in srgb, var(--tb-s1) 8%, transparent)" />
-        )}
-        {reperes.map((d) => (
-          <g key={d}>
-            <line x1={x(d)} x2={x(d)} y1={hautCadre + 1} y2={basCadre - 1} stroke="var(--tb-grid)" />
-            <text x={x(d)} y={H - 6} textAnchor="middle">
-              {d === xMax ? `${d} j` : String(d)}
-            </text>
-          </g>
-        ))}
-        {delaiCourant !== null && (
-          <>
-            <line x1={x(delaiCourant)} x2={x(delaiCourant)} y1={hautCadre} y2={basCadre} stroke="var(--tb-ink)" strokeWidth={1} opacity={0.35} />
-            <Pastille x={x(delaiCourant)} y={hautCadre - 8} texte={etroit ? `Votre délai : ${delaiCourant} j` : `Votre délai : ${jours(delaiCourant)}`} fond="var(--tb-ink)" encre="var(--tb-surface)" ancre="middle" />
-            <text x={x(delaiCourant)} y={H - 6} textAnchor="middle">
-              {delaiCourant}
-            </text>
-          </>
-        )}
-        {clients.map((c, i) => {
-          const cy = T + row / 2 + i * row;
-          const retard = c.retardMoyen !== null && c.retardMoyen > 0;
-          const col = couleur(c.client, i);
-          const max = etroit ? 14 : 22;
-          const nom = c.client.length > max ? `${c.client.slice(0, max - 1)}…` : c.client;
-          const largeurBarre = Math.max(x(c.jours) - x(0), 3);
-          return (
-            <g key={c.client}>
-              {i > 0 && <line x1={0} x2={NOMS} y1={cy - row / 2} y2={cy - row / 2} stroke="var(--tb-line)" />}
-              <text x={0} y={cy + 4} textAnchor="start" style={{ fill: "var(--tb-ink)", fontSize: "13px" }}>
-                <title>{c.client}</title>
-                {nom}
-              </text>
-              <path d={barreH(x(0), cy - 8, largeurBarre, 16, 4)} fill={col} className="tb-etire-x" style={{ animationDelay: `${i * 70}ms` }} />
-              {/* Valeur dans une colonne fixe, alignée à droite, hors du cadre. */}
-              <text
-                x={W}
-                y={cy + 4}
-                textAnchor="end"
-                style={retard ? { fill: "var(--tb-warn-ink)", fontWeight: 600, fontSize: "13px" } : { fill: "var(--tb-ink)", fontSize: "13px" }}
-              >
-                {jours(c.jours)}
-              </text>
-              <rect x={0} y={cy - row / 2} width={W} height={row} fill="transparent" onPointerEnter={() => survole(i, cy)} onPointerLeave={() => setTip(null)} />
-            </g>
-          );
-        })}
-      </svg>
+    <div className="tb-graphe tb-delais" ref={boite} role="img" aria-label={`Délai moyen de paiement par client${delaiCourant !== null ? `, face à votre délai de ${jours(delaiCourant)}` : ""}`}>
+      {/* Pastille du délai accordé, au-dessus du cadre */}
+      <div className="tb-delais-ligne tb-delais-tete">
+        <span />
+        <div className="tb-delais-zone">
+          {delaiCourant !== null && (
+            <span className="tb-delais-pastille" style={{ left: pct(delaiCourant) }}>
+              Votre délai : {jours(delaiCourant)}
+            </span>
+          )}
+        </div>
+        <span />
+      </div>
+
+      <div className="tb-delais-corps">
+        {/* Cadre du graphique : fond, bande « dans votre délai », graduations. Il reste en place. */}
+        <div className="tb-delais-ligne tb-delais-fond" aria-hidden>
+          <span />
+          <div className="tb-delais-zone tb-delais-cadre">
+            {delaiCourant !== null && <span className="tb-delais-bande" style={{ width: pct(delaiCourant) }} />}
+            {reperes.slice(1, -1).map((d) => <span key={d} className="tb-delais-grille" style={{ left: pct(d) }} />)}
+            {delaiCourant !== null && <span className="tb-delais-limite" style={{ left: pct(delaiCourant) }} />}
+          </div>
+          <span />
+        </div>
+
+        <div ref={defile} className={repere ? "tb-delais-defile tb-defile" : "tb-delais-defile"} {...handlers}>
+          <div>
+            {clients.map((c, i) => {
+              const retard = c.retardMoyen !== null && c.retardMoyen > 0;
+              const style = { "--c": couleur(c.client, i), width: `max(${pct(c.jours)}, 6px)`, animationDelay: `${i * 60}ms` } as CSSProperties;
+              return (
+                <div
+                  key={c.client}
+                  className="tb-delais-ligne tb-delais-client"
+                  onPointerEnter={(e) => survole(i, e.currentTarget)}
+                  onPointerLeave={() => setTip(null)}
+                >
+                  <span className="tb-delais-nom" title={c.client}>{c.client}</span>
+                  <div className="tb-delais-zone">
+                    <span className="tb-delais-barre tb-etire-x" style={style} />
+                  </div>
+                  <span className={retard ? "tb-delais-val tb-encre-retard" : "tb-delais-val"}>{jours(c.jours)}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <Repere repere={repere} />
+      </div>
+
+      {/* Axe des jours, sous le cadre */}
+      <div className="tb-delais-ligne tb-delais-pied" aria-hidden>
+        <span />
+        <div className="tb-delais-zone">
+          {reperes.map((d) => (
+            <span key={d} style={{ left: pct(d) }} className={d === delaiCourant ? "tb-fort" : undefined}>
+              {d === xMax ? `${d} j` : d}
+            </span>
+          ))}
+        </div>
+        <span />
+      </div>
       <Infobulle tip={tip} />
     </div>
   );

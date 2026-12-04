@@ -5,7 +5,7 @@
  * Portés de la maquette approuvée ; les couleurs viennent des jetons --tb-*
  * (app/globals.css), donc elles suivent le thème clair ou sombre.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as PointerEventReact, type ReactNode, type RefObject } from "react";
 import { eurosEntiers } from "@/lib/format";
 
 // ── Dessin ──────────────────────────────────────────────────────────────────
@@ -127,6 +127,73 @@ export function useLargeur(ref: RefObject<HTMLElement | null>, initiale = 700): 
   return w;
 }
 
+/**
+ * Liste qui défile à la molette (natif) ou en cliquant-glissant, avec un repère
+ * purement visuel à droite. `deps` : ce qui change la hauteur du contenu.
+ */
+export function useDefilement<T extends HTMLElement>(deps: unknown[] = []) {
+  const ref = useRef<T>(null);
+  const [repere, setRepere] = useState<{ haut: number; taille: number } | null>(null);
+  const glisse = useRef<{ y: number; depart: number; bouge: boolean } | null>(null);
+
+  const maj = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { scrollHeight: total, clientHeight: vue, scrollTop } = el;
+    if (total <= vue + 1) return setRepere(null);
+    const taille = Math.max((vue / total) * 100, 12);
+    setRepere({ haut: (scrollTop / (total - vue)) * (100 - taille), taille });
+  }, []);
+
+  useEffect(() => {
+    maj();
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(maj);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maj, ...deps]);
+
+  const handlers = {
+    onScroll: maj,
+    onPointerDown(e: PointerEventReact<T>) {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      glisse.current = { y: e.clientY, depart: e.currentTarget.scrollTop, bouge: false };
+    },
+    onPointerMove(e: PointerEventReact<T>) {
+      const g = glisse.current;
+      if (!g) return;
+      const dy = e.clientY - g.y;
+      if (!g.bouge && Math.abs(dy) < 3) return;
+      if (!g.bouge) {
+        g.bouge = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      e.currentTarget.scrollTop = g.depart - dy;
+    },
+    onPointerUp(e: PointerEventReact<T>) {
+      if (glisse.current?.bouge && e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      glisse.current = null;
+    },
+    onPointerCancel() {
+      glisse.current = null;
+    },
+  };
+  return { ref, repere, handlers };
+}
+
+/** Repère de défilement : rail discret, curseur sombre ; aucune interaction. */
+export function Repere({ repere }: { repere: { haut: number; taille: number } | null }) {
+  if (!repere) return null;
+  return (
+    <span className="tb-repere" aria-hidden>
+      <i style={{ top: `${repere.haut}%`, height: `${repere.taille}%` }} />
+    </span>
+  );
+}
+
 /** Identifiant sûr pour un attribut SVG (url(#...)). */
 export function idSvg(brut: string): string {
   return brut.replace(/[^a-zA-Z0-9]/g, "");
@@ -153,7 +220,8 @@ export type LigneTip = {
   /** Ligne de détail, plus discrète. */
   sous?: boolean;
 };
-export type TipEtat = { x: number; y: number; lignes: LigneTip[] };
+/** `droite` : bulle posée à droite du point, centrée en hauteur, au lieu d'au-dessus. */
+export type TipEtat = { x: number; y: number; lignes: LigneTip[]; droite?: boolean };
 
 /**
  * Info-bulle : div absolue dans le conteneur `.tb-graphe` (position relative).
@@ -171,11 +239,22 @@ export function Infobulle({ tip }: { tip: TipEtat | null }) {
     const el = ref.current;
     if (!el || !tip) return;
     const max = el.parentElement?.clientWidth ?? 0;
+    if (tip.droite) {
+      // À droite du point ; s'il n'y a pas la place, à gauche.
+      const w = el.offsetWidth;
+      el.style.left = `${tip.x + 14 + w <= max ? tip.x + 14 : Math.max(0, tip.x - 14 - w)}px`;
+      return;
+    }
     const demi = el.offsetWidth / 2;
     el.style.left = `${Math.max(demi, Math.min(max - demi, tip.x))}px`;
   }, [tip]);
   return (
-    <div ref={ref} className="tb-tip" aria-hidden="true" style={{ top: t?.y ?? 0, opacity: tip ? 1 : 0 }}>
+    <div
+      ref={ref}
+      className={t?.droite ? "tb-tip tb-tip-droite" : "tb-tip"}
+      aria-hidden="true"
+      style={{ top: t?.y ?? 0, opacity: tip ? 1 : 0 }}
+    >
       {t?.lignes.map((l, i) =>
         l.valeur !== undefined ? (
           <div key={i} className={l.sous ? "tb-r tb-sous" : "tb-r"}>

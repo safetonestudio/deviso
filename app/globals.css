@@ -517,6 +517,53 @@
     padding: 10px 12px; min-width: 160px; font-size: 12.5px; line-height: 1.5;
     opacity: 0; transform: translate(-50%, calc(-100% - 10px)); transition: opacity 0.1s;
   }
+  .tb-tip.tb-tip-droite { transform: translateY(-50%); }
+
+  /* Délais de paiement : noms | cadre du graphique | valeur, sur une même grille */
+  .tb-delais { container-type: inline-size; display: flex; flex-direction: column; }
+  .tb-delais-ligne { display: grid; grid-template-columns: minmax(120px, 30%) minmax(0, 1fr) 72px; column-gap: 14px; align-items: center; }
+  .tb-delais-zone { position: relative; height: 100%; }
+  .tb-delais-tete { height: 34px; }
+  .tb-delais-pastille {
+    position: absolute; bottom: 4px; transform: translateX(-50%); white-space: nowrap;
+    background: var(--tb-ink); color: var(--tb-surface); font-size: 12px; font-weight: 600;
+    padding: 3px 10px; border-radius: 999px;
+  }
+  .tb-delais-corps { position: relative; }
+  .tb-delais-fond { position: absolute; inset: 0; pointer-events: none; }
+  .tb-delais-cadre { border: 1px solid var(--tb-line); border-radius: 10px; background: var(--tb-sunk); overflow: hidden; }
+  .tb-delais-bande { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--tb-s1) 9%, transparent); }
+  .tb-delais-grille { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--tb-grid); }
+  .tb-delais-limite { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--tb-ink); opacity: .35; }
+  .tb-delais-defile {
+    position: relative; max-height: 320px; overflow: auto;
+    scrollbar-width: none; user-select: none;
+  }
+  .tb-delais-defile::-webkit-scrollbar { display: none; }
+  .tb-delais-defile.tb-defile { cursor: grab; overscroll-behavior: contain; }
+  .tb-delais-defile.tb-defile:active { cursor: grabbing; }
+  .tb-delais-corps:has(.tb-defile) .tb-delais-ligne { grid-template-columns: minmax(120px, 30%) minmax(0, 1fr) 72px 10px; }
+  .tb-delais-client { height: 40px; }
+  .tb-delais-client + .tb-delais-client .tb-delais-nom { box-shadow: inset 0 1px 0 var(--tb-line); }
+  .tb-delais-nom { font-size: 14px; color: var(--tb-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 100%; display: flex; align-items: center; }
+  .tb-delais-val { font-size: 14px; color: var(--tb-ink); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tb-delais-val.tb-encre-retard { font-weight: 600; }
+  /* Barre collée au bord du cadre, transparente au départ, pleine au bout */
+  .tb-delais-barre {
+    position: absolute; left: 1px; top: 50%; height: 16px; margin-top: -8px; border-radius: 0 5px 5px 0;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--c) 8%, transparent), var(--c) 85%);
+  }
+  .tb-delais-client:hover .tb-delais-barre { filter: brightness(1.12); }
+  .tb-delais-corps > .tb-repere { top: 6px; bottom: 6px; }
+  .tb-delais-pied { height: 24px; }
+  .tb-delais-pied .tb-delais-zone span { position: absolute; top: 6px; transform: translateX(-50%); font-size: 11.5px; color: var(--tb-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tb-delais-pied .tb-delais-zone span:first-child { transform: none; }
+  .tb-delais-pied .tb-delais-zone span:last-child { transform: translateX(-100%); }
+  .tb-delais-pied .tb-delais-zone span.tb-fort { color: var(--tb-ink); font-weight: 600; }
+  @container (max-width: 480px) {
+    .tb-delais-ligne, .tb-delais-corps:has(.tb-defile) .tb-delais-ligne { grid-template-columns: 96px minmax(0, 1fr) 58px; column-gap: 10px; }
+    .tb-delais-nom, .tb-delais-val { font-size: 13px; }
+  }
   .tb-tip .tb-r { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
   .tb-tip .tb-r:has(> .tb-x:only-child) { display: block; }
   .tb-tip .tb-r i { width: 8px; height: 8px; border-radius: 50%; }
@@ -535,19 +582,22 @@
   .tb-barre-age em { font-style: normal; font-size: 11.5px; font-weight: 500; opacity: 0.92; }
   .tb-barre-age b { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .tb-barre-age.tb-vide { background: var(--tb-sunk); border-radius: 10px; align-items: center; padding: 0 12px; font-size: 13px; color: var(--tb-muted); }
-  .tb-part { flex: 1; display: flex; align-items: stretch; gap: 26px; min-height: 0; }
-  .tb-part svg { flex: none; align-self: center; width: clamp(176px, 34%, 230px); height: auto; aspect-ratio: 1; }
+  /* Anneau et liste côte à côte, centrés ensemble : pas de grand vide entre le nom et sa part */
+  .tb-part { flex: 1; display: flex; align-items: stretch; justify-content: center; gap: clamp(24px, 6%, 56px); min-height: 0; }
+  .tb-part svg { flex: none; align-self: center; width: clamp(190px, 42%, 290px); height: auto; aspect-ratio: 1; }
   .tb-part.tb-part-etroit { flex-direction: column; }
   /* Boîte de la liste : sa hauteur suit la carte (au moins 204 px), la liste défile dedans. */
-  .tb-legende-boite { flex: 1; min-width: 0; position: relative; min-height: 204px; }
+  .tb-legende-boite { flex: 0 1 400px; min-width: 0; position: relative; min-height: 204px; }
+  .tb-part-etroit .tb-legende-boite { flex: 1; }
   .tb-legende {
     list-style: none; margin: 0; padding: 0 6px 0 0; position: absolute; inset: 0; display: flex; flex-direction: column;
-    justify-content: safe center; overflow: auto; overscroll-behavior: contain;
+    justify-content: safe center; overflow: auto;
     scrollbar-width: none; user-select: none;
   }
   .tb-legende::-webkit-scrollbar { display: none; }
   /* Quand la liste défile : place pour le repère, curseur de glisser */
-  .tb-defile .tb-legende { padding-right: 16px; cursor: grab; }
+  /* Ne retenir la molette que s'il y a vraiment à défiler : sinon la page défile normalement */
+  .tb-defile .tb-legende { padding-right: 16px; cursor: grab; overscroll-behavior: contain; }
   .tb-defile .tb-legende:active { cursor: grabbing; }
   .tb-defile .tb-legende li { cursor: inherit; }
   /* Repère de défilement, purement visuel : rail discret, curseur d'un noir plus profond */
