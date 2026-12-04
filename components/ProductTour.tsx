@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import { X } from "lucide-react";
 
 const TOUR_KEY = "deviso_tour_v6";
@@ -130,43 +130,101 @@ export function ProductTour({ isMember = false }: { isMember?: boolean }) {
 
   // `null` = aucune cible visible (téléphone) → carte centrée, sans flèche.
   const [ancre, setAncre] = useState<"laterale" | null>("laterale");
+  const [tooltipLeft, setTooltipLeft] = useState(264);
+  const [arrowTop, setArrowTop] = useState(0);
+  const carteRef = useRef<HTMLDivElement>(null);
 
-  const updatePosition = useCallback((stepIndex: number) => {
-    const el = document.querySelector(`[data-tour="${STEPS[stepIndex].target}"]`);
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
+  /**
+   * Place la bulle et l'encadré à côté de l'entrée visée.
+   *
+   * Sur un écran bas (1366×768, 1280×720), la barre latérale défile : Paiements,
+   * Activité, Livre des recettes, Équipe et Paramètres sont sous le pli. L'ancien
+   * calcul ne faisait pas défiler la barre et prenait la position de l'entrée
+   * telle quelle : l'encadré tombait sur la carte du compte en bas de la barre,
+   * ou hors de l'écran, et la flèche pointait dans le vide (vu par un ami de
+   * Selim, 04/12/2026). On fait donc défiler la barre jusqu'à l'entrée avant de
+   * mesurer, et si elle reste invisible malgré tout, on centre la carte sans
+   * flèche plutôt que de pointer à côté.
+   */
+  const placer = useCallback((stepIndex: number, defiler: boolean) => {
+    const el = document.querySelector<HTMLElement>(`[data-tour="${STEPS[stepIndex].target}"]`);
+    const centrer = () => {
+      setAncre(null);
+      setHighlightStyle({ display: "none" });
+    };
+    if (!el) return centrer();
+    let rect = el.getBoundingClientRect();
 
     // La visite pointe les entrées de la barre latérale, masquée sous 1024 px.
-    // L'élément reste dans le DOM mais sans dimensions : le calcul renvoyait
-    // zéro, et la bulle comme l'encadré atterrissaient collés en haut à gauche,
-    // la carte débordant de l'écran puisqu'elle est calée à `left: 264`, la
-    // largeur de la barre latérale. Constaté par Selim sur téléphone.
-    //
-    // Rien à désigner du doigt sur un téléphone : on centre la carte et on
-    // masque l'encadré et la flèche, qui pointeraient vers du vide.
-    const cibleInvisible = rect.width === 0 && rect.height === 0;
-    setAncre(cibleInvisible ? null : "laterale");
-    if (cibleInvisible) {
-      setHighlightStyle({ display: "none" });
-      return;
+    // L'élément reste dans le DOM mais sans dimensions : rien à désigner du
+    // doigt, on centre la carte et on masque l'encadré et la flèche.
+    if (rect.width === 0 && rect.height === 0) return centrer();
+
+    // Le conteneur qui défile (la liste de la barre latérale).
+    let boite: HTMLElement | null = el.parentElement;
+    while (boite && boite !== document.body) {
+      const oy = getComputedStyle(boite).overflowY;
+      if ((oy === "auto" || oy === "scroll") && boite.scrollHeight > boite.clientHeight) break;
+      boite = boite.parentElement;
     }
-    // Clamper pour que le tooltip ne déborde pas en haut (hauteur estimée de la carte ≈220px)
-    const CARD_HALF = 120;
-    const MIN_TOP = CARD_HALF + 12;
-    const MAX_TOP = window.innerHeight - CARD_HALF - 12;
-    const centerY = rect.top + rect.height / 2;
-    setTooltipTop(Math.min(Math.max(centerY, MIN_TOP), MAX_TOP));
+    if (boite === document.body) boite = null;
+
+    const MARGE = 12;
+    if (boite && defiler) {
+      const b = boite.getBoundingClientRect();
+      if (rect.top < b.top + MARGE || rect.bottom > b.bottom - MARGE) {
+        // Entrée amenée au milieu de la zone visible de la barre.
+        boite.scrollTop += rect.top + rect.height / 2 - (b.top + b.height / 2);
+        rect = el.getBoundingClientRect();
+      }
+    }
+
+    const zone = boite ? boite.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const hautVisible = Math.max(zone.top, 0);
+    const basVisible = Math.min(zone.bottom, window.innerHeight);
+    if (rect.top < hautVisible - 1 || rect.bottom > basVisible + 1) return centrer();
+
+    setAncre("laterale");
     setHighlightStyle({
       top: rect.top - 3,
-      left: 8,
+      left: rect.left - 4,
       width: rect.width + 8,
       height: rect.height + 6,
     });
-  }, []);
 
+    // La carte, mesurée telle qu'elle est rendue, reste entière dans l'écran ;
+    // la flèche suit l'entrée, même quand la carte est calée contre un bord.
+    const hauteur = carteRef.current?.offsetHeight ?? 160;
+    const centreY = rect.top + rect.height / 2;
+    const maxTop = Math.max(MARGE, window.innerHeight - hauteur - MARGE);
+    const top = Math.min(Math.max(centreY - hauteur / 2, MARGE), maxTop);
+    setTooltipTop(top);
+    setArrowTop(Math.min(Math.max(centreY - top - 8, 12), Math.max(12, hauteur - 28)));
+    const panneau = el.closest("aside");
+    setTooltipLeft((panneau ? panneau.getBoundingClientRect().right : rect.right + 12) + 8);
+  }, [STEPS]);
+
+  // Avant peinture : la carte de l'étape est déjà rendue, sa hauteur est juste.
+  useLayoutEffect(() => {
+    if (active) placer(step, true);
+  }, [active, step, placer]);
+
+  // Redimensionnement de la fenêtre, défilement de la barre à la main, carte
+  // qui change de taille (passage centré ↔ ancré) : on replace.
   useEffect(() => {
-    if (active) updatePosition(step);
-  }, [active, step, updatePosition]);
+    if (!active) return;
+    const replacer = () => placer(step, false);
+    const redimensionner = () => placer(step, true);
+    window.addEventListener("resize", redimensionner);
+    window.addEventListener("scroll", replacer, true);
+    const obs = typeof ResizeObserver !== "undefined" ? new ResizeObserver(replacer) : null;
+    if (obs && carteRef.current) obs.observe(carteRef.current);
+    return () => {
+      window.removeEventListener("resize", redimensionner);
+      window.removeEventListener("scroll", replacer, true);
+      obs?.disconnect();
+    };
+  }, [active, step, placer]);
 
   function dismiss() {
     setActive(false);
@@ -203,19 +261,20 @@ export function ProductTour({ isMember = false }: { isMember?: boolean }) {
       <div
         className={
           ancre
-            ? "fixed z-50 flex items-center pointer-events-none transition-all duration-300"
+            ? "fixed z-50 flex items-start pointer-events-none transition-all duration-300"
             : "fixed z-50 inset-x-4 bottom-6 flex justify-center pointer-events-none"
         }
         style={
           ancre
-            ? { left: 264, top: tooltipTop, transform: "translateY(-50%)" }
+            ? { left: tooltipLeft, top: tooltipTop }
             : undefined
         }
       >
         {/* Arrow pointing left toward sidebar */}
         {ancre && <div
-          className="shrink-0"
+          className="shrink-0 transition-all duration-300"
           style={{
+            marginTop: arrowTop,
             width: 0,
             height: 0,
             borderTop: "8px solid transparent",
@@ -225,7 +284,7 @@ export function ProductTour({ isMember = false }: { isMember?: boolean }) {
         />}
 
         {/* Card, dark theme matching Deviso */}
-        <div className={`pointer-events-auto bg-ds-elevated border border-ds-border rounded-xl shadow-2xl p-5 ${ancre ? "min-w-[260px] max-w-[340px]" : "w-full max-w-[420px]"}`}>
+        <div ref={carteRef} className={`pointer-events-auto max-h-[calc(100vh-24px)] overflow-y-auto bg-ds-elevated border border-ds-border rounded-xl shadow-2xl p-5 ${ancre ? "min-w-[260px] max-w-[340px]" : "w-full max-w-[420px]"}`}>
           <div className="flex items-start justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="font-semibold text-ink text-sm leading-snug">{current.title}</h3>
