@@ -22,6 +22,7 @@ import type { PaymentInfo } from "./invoice-pdf";
 import { resolveAddress } from "@/lib/address";
 import { motifExoneration } from "@/lib/exoneration";
 import { cadreFacturation } from "@/lib/cadre-facturation";
+import { codePaiementFacture } from "@/lib/reference-paiement";
 
 function xmlDate(dateStr: string): string {
   return dateStr.replace(/-/g, "");
@@ -368,6 +369,9 @@ export function generateFacturXml(
       )}</ram:IBANID></ram:PayeePartyCreditorFinancialAccount></ram:SpecifiedTradeSettlementPaymentMeans>`
     : "";
 
+  // Code de paiement ISO 11649 (BT-83), seulement si le virement est proposé.
+  const codePaiement = useBank ? codePaiementFacture(invoice) : null;
+
   const paymentTerms =
     dueDate || invoice.payment_terms
       ? `<ram:SpecifiedTradePaymentTerms>${
@@ -452,6 +456,7 @@ export function generateFacturXml(
     </ram:ApplicableHeaderTradeAgreement>
     <ram:ApplicableHeaderTradeDelivery><ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime><udt:DateTimeString format="102">${issueDate}</udt:DateTimeString></ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent></ram:ApplicableHeaderTradeDelivery>
     <ram:ApplicableHeaderTradeSettlement>
+      ${codePaiement ? `<ram:PaymentReference>${esc(codePaiement.replace(/\s/g, ""))}</ram:PaymentReference>` : ""}
       <ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>
       ${paymentMeans}
       ${ventil.multiTaux ? ventil.groupes.map((g) => `<ram:ApplicableTradeTax><ram:CalculatedAmount>${xmlAmount(g.montant_tva)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${raisonDe(exoDuTaux(g.taux))}<ram:BasisAmount>${xmlAmount(g.base_ht)}</ram:BasisAmount><ram:CategoryCode>${exoDuTaux(g.taux).categorie}</ram:CategoryCode><ram:DueDateTypeCode>${dueDateTypeCode}</ram:DueDateTypeCode><ram:RateApplicablePercent>${g.taux}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`).join("") : `<ram:ApplicableTradeTax><ram:CalculatedAmount>${tvaAmount}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${raisonDe(exoUnique)}<ram:BasisAmount>${xmlAmount(invoice.total_ht)}</ram:BasisAmount><ram:CategoryCode>${exoUnique.categorie}</ram:CategoryCode><ram:DueDateTypeCode>${dueDateTypeCode}</ram:DueDateTypeCode><ram:RateApplicablePercent>${tauxUnique}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`}

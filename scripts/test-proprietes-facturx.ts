@@ -30,6 +30,7 @@
 import { generateFacturXml } from "@/lib/invoice-xml";
 import { contenuFacture } from "@/lib/facture-contenu";
 import { ventilationTva } from "@/lib/tva";
+import { referenceValide, DEBUT_CODE_PAIEMENT } from "@/lib/reference-paiement";
 import { produitArrondi, tvaSurBase } from "@/lib/montants";
 import type { Invoice } from "@/types";
 
@@ -158,6 +159,31 @@ for (let i = 0; i < N; i++) {
   const pris = !REGLES.find(([n]) => n.startsWith("BR-CO-15"))![1](lire(faux), faux, inv);
   console.log(`${pris ? "  ok  " : "ÉCHEC "} contre-épreuve : un total de TVA falsifié d'un centime est détecté`);
   if (!pris) echecs.set("contre-épreuve", { n: 1, exemple: "la règle BR-CO-15 ne voit pas la falsification" });
+}
+
+// Code de paiement (BT-83) : PaymentReference présent si et seulement si le
+// virement est proposé, la facture est émise à partir du début et n'est pas un
+// avoir ; sa valeur est une référence ISO 11649 valide, placée en premier enfant
+// du bloc de règlement (ordre du schéma CII : avant InvoiceCurrencyCode).
+{
+  const banque = { method: "bank", bankIban: "FR7630006000011234567890189" };
+  const cas: { nom: string; p: Partial<Invoice>; info?: typeof banque | { method: string }; attendu: boolean }[] = [
+    { nom: "virement, émise au début", p: { issue_date: DEBUT_CODE_PAIEMENT }, info: banque, attendu: true },
+    { nom: "virement, émise après le début", p: { issue_date: "2027-03-15", invoice_number: "AC-2027-012" }, info: banque, attendu: true },
+    { nom: "virement, émise avant le début", p: { issue_date: "2026-12-07" }, info: banque, attendu: false },
+    { nom: "sans virement (lien seul)", p: { issue_date: DEBUT_CODE_PAIEMENT }, info: { method: "link" }, attendu: false },
+    { nom: "sans moyen de paiement", p: { issue_date: DEBUT_CODE_PAIEMENT }, attendu: false },
+    { nom: "avoir", p: { issue_date: DEBUT_CODE_PAIEMENT, type_code: "381", invoice_type: "avoir" }, info: banque, attendu: false },
+  ];
+  for (const c of cas) {
+    const inv = facture({ tva_rate: 20, items: [ligne(20)], ...c.p });
+    const xml = generateFacturXml(inv, null, c.info);
+    const ref = xml.match(/<ram:PaymentReference>([^<]*)<\/ram:PaymentReference>/)?.[1];
+    total++;
+    let ok = c.attendu ? !!ref && referenceValide(ref) && /^RF\d{2}[A-Z0-9]+$/.test(ref) : ref === undefined;
+    if (c.attendu && ok) ok = /<ram:ApplicableHeaderTradeSettlement>\s*<ram:PaymentReference>[^<]+<\/ram:PaymentReference>\s*<ram:InvoiceCurrencyCode>/.test(xml);
+    if (!ok) echecs.set(`code de paiement | ${c.nom}`, { n: 1, exemple: String(ref) });
+  }
 }
 
 // Écarts connus (docs/qualite/revue-code-2026-12.md) : rappelés, non bloquants.

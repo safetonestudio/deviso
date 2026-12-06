@@ -16,6 +16,7 @@ import type { Invoice } from "@/types";
 import { digitsOnly, parseAddress, resolveVatNumber } from "./facturx-helpers";
 import { motifExoneration } from "./exoneration";
 import { ventilationTva } from "./tva";
+import { codePaiementFacture } from "./reference-paiement";
 
 /** Couleur d'accent par défaut des documents (sans couleur choisie au profil). */
 export const ACCENT_DEFAUT = "#4f46e5";
@@ -101,7 +102,7 @@ export const LABELS: Record<PdfLang, {
   colDesc: string; colQty: string; colUnit: string; colPrice: string; colTotal: string;
   subtotal: string; vatNotApplicable: string; vatRate: string;
   totalInclVat: string; totalCredit: string;
-  paymentDetails: string; bankTransfer: string; accountHolder: string; onlinePayment: string;
+  paymentDetails: string; paymentRef: string; bankTransfer: string; accountHolder: string; onlinePayment: string;
   termsNotes: string; paymentPrefix: string; legalHeading: string; footerBadge: string;
 }> = {
   fr: {
@@ -111,7 +112,7 @@ export const LABELS: Record<PdfLang, {
     colDesc: "Prestation", colQty: "Qté", colUnit: "Unité", colPrice: "P.U. HT", colTotal: "Total HT",
     subtotal: "Total HT", vatNotApplicable: "TVA non applicable", vatRate: "TVA",
     totalInclVat: "Total TTC", totalCredit: "Total TTC à votre crédit",
-    paymentDetails: "Modalités de paiement", bankTransfer: "Virement bancaire", accountHolder: "Titulaire", onlinePayment: "Paiement en ligne sécurisé",
+    paymentDetails: "Modalités de paiement", paymentRef: "Référence à indiquer dans le motif", bankTransfer: "Virement bancaire", accountHolder: "Titulaire", onlinePayment: "Paiement en ligne sécurisé",
     termsNotes: "Conditions & notes", paymentPrefix: "Paiement :", legalHeading: "Mentions légales",
     footerBadge: "Factur-X EN 16931, Conforme réforme 2026",
   },
@@ -122,7 +123,7 @@ export const LABELS: Record<PdfLang, {
     colDesc: "Description", colQty: "Qty", colUnit: "Unit", colPrice: "Unit price", colTotal: "Amount",
     subtotal: "Subtotal", vatNotApplicable: "VAT not applicable", vatRate: "VAT",
     totalInclVat: "Total", totalCredit: "Total credited to you",
-    paymentDetails: "Payment details", bankTransfer: "Bank transfer", accountHolder: "Account holder", onlinePayment: "Secure online payment",
+    paymentDetails: "Payment details", paymentRef: "Reference to quote in the transfer", bankTransfer: "Bank transfer", accountHolder: "Account holder", onlinePayment: "Secure online payment",
     termsNotes: "Terms & notes", paymentPrefix: "Payment:", legalHeading: "Legal notices",
     footerBadge: "Factur-X EN 16931, 2026 e-invoicing compliant",
   },
@@ -273,10 +274,14 @@ export function contenuFacture(
       }.`
     : null;
 
+  // Code de paiement ISO 11649 à recopier dans le motif du virement (jamais pour un avoir).
+  const codePaiement = isAvoir ? null : codePaiementFacture(invoice);
+
   const bankText = [
     `${t.bankTransfer}${paymentInfo?.bankAccountName ? `, ${t.accountHolder} : ${paymentInfo.bankAccountName}` : ""}`,
     `IBAN : ${paymentInfo?.bankIban ?? ""}`,
     paymentInfo?.bankBic ? `BIC : ${paymentInfo.bankBic}` : "",
+    codePaiement ? `${t.paymentRef} : ${codePaiement}` : "",
   ]
     .filter(Boolean)
     .join("\n");

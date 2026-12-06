@@ -11,6 +11,7 @@ import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { euros } from "@/lib/format";
+import { codePaiementFacture } from "@/lib/reference-paiement";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -123,6 +124,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   const paymentLinkForEmail = (paymentMethod === "link" || paymentMethod === "both") ? profilePaymentLink : null;
   const showBankInEmail = (paymentMethod === "bank" || paymentMethod === "both") && profileData?.bank_iban;
 
+  // Code de paiement à recopier dans le motif du virement (aucun pour un avoir).
+  const codePaiement = estAvoir ? null : codePaiementFacture(invoice);
+
   const brand = accentColor || "#4f46e5";
   const html = `<!DOCTYPE html>
 <html lang="fr">
@@ -171,6 +175,7 @@ export async function POST(req: NextRequest, { params }: Params) {
             ${profileData?.bank_account_name ? `<p style="margin:0 0 4px;font-size:13px;color:#166534;">Titulaire : <strong>${profileData.bank_account_name}</strong></p>` : ""}
             <p style="margin:0 0 4px;font-size:13px;color:#166534;font-family:monospace;">IBAN : ${(profileData?.bank_iban || "").replace(/(.{4})/g, "$1 ").trim()}</p>
             ${profileData?.bank_bic ? `<p style="margin:0;font-size:13px;color:#166534;font-family:monospace;">BIC : ${profileData.bank_bic}</p>` : ""}
+            ${codePaiement ? `<p style="margin:8px 0 0;font-size:13px;color:#166534;">Référence à indiquer dans le motif : <strong style="font-family:monospace;white-space:nowrap;">${codePaiement.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</strong></p>` : ""}
           </div>` : ""}
           <p style="margin:0;font-size:13px;color:#94a3b8;text-align:center;">
             ${estAvoir ? "L\'avoir Factur-X est joint en PDF à cet email." : "La facture Factur-X est jointe en PDF à cet email."}
