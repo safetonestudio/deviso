@@ -59,6 +59,7 @@ function anomalies(maintenant: Date): string[] {
       if (p < emis) out.push(`${n} encaissée avant son émission`);
     }
     if (f.status === "draft" && f.invoice_number) out.push(`brouillon numéroté ${n}`);
+    if (!f.created_by) out.push(`${n} sans auteur : la vue Équipe compterait 0 € pour la propriétaire`);
     if (f.status !== "draft") {
       const m = n.match(/^(AC-)?(\d{4})-(\d{3})$/);
       if (!m) out.push(`${n} : format de l'application attendu (AAAA-NNN ou AC-AAAA-NNN)`);

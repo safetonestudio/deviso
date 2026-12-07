@@ -458,6 +458,8 @@ async function seedDemoData(userId: string): Promise<string[]> {
       fournisseur_tva: "DE811569869", numero: `RE-${an(daysAgo(12))}-2043`, date_facture: daysAgo(12),
       categorie: "services", devise: "EUR", montant_ht: 2400, taux_tva: 0, montant_tva: 0,
       superpdp_id: paId(), transmission_status: "transmis", transmitted_at: tsAgo(11), retry_count: 0,
+      // Accusé de déclaration fictif : sans lui, l'écran compte « Déclarés 0 » (07/12/2026).
+      ppf_ereporting_id: 900_000 + Math.floor(Math.random() * 90_000), declared_at: tsAgo(10),
     },
     {
       user_id: userId, fournisseur_nom: "Studio Milano SRL", fournisseur_pays: "IT",

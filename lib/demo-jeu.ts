@@ -801,6 +801,10 @@ export function jeuDemo(maintenant: Date, userId: string, seller: Vendeur) {
     if (!f.payment_mode) f.payment_mode = i % 3 === 0 ? "carte" : "virement";
   }
 
+  // Les factures portent leur auteur, comme les devis : la vue Équipe agrège
+  // le CA encaissé par auteur et affichait 0 € pour la propriétaire (07/12/2026).
+  for (const f of factures) (f as { created_by?: string }).created_by = userId;
+
   const sequences = numeroter(
     factures as unknown as Record<string, unknown>[],
     devis as unknown as Record<string, unknown>[],
