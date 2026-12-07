@@ -86,7 +86,7 @@ for (const l of NE_DOIT_PAS_CRIER) {
 const trouvees = [];
 for (const racine of RACINES) {
   for (const f of fichiers(racine)) {
-    if (f === SOURCE || f.includes(join("app", "blog")) || f.includes(join("api", "demo"))) continue;
+    if (f === SOURCE || f.includes(join("app", "blog")) || f.includes(join("api", "demo")) || f.endsWith(join("lib", "demo-jeu.ts"))) continue;
     for (const { n, ligne } of fautes(readFileSync(f, "utf8"))) trouvees.push(`${f}:${n}  ${ligne.slice(0, 140)}`);
   }
 }

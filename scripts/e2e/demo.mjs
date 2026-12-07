@@ -133,6 +133,29 @@ verifier(
   Array.isArray(ecarts) && ecarts.length === 0,
   Array.isArray(ecarts) ? ecarts.slice(0, 3).join(" | ") : "ecartsDemo absent de la reponse (route pas a jour ?)"
 );
+// Une démo à jour (07/12/2026) : ce que voit le prospect qui vient d'arriver,
+// lu par les routes de l'application sur le compte tout juste créé. La logique
+// est rejouée jour par jour dans test:demo-jeu ; ici, on vérifie qu'elle est
+// bien celle qui tourne en ligne.
+const aujourdhui = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+const listeFactures = jsonDe(await sortante.call("/api/invoices")).invoices ?? [];
+const emises = listeFactures.filter((f) => ["sent", "paid"].includes(f.status));
+const enRetard = emises.filter((f) => f.status === "sent" && f.due_date < aujourdhui);
+verifier(
+  "la démo montre entre 1 et 3 factures en retard",
+  enRetard.length >= 1 && enRetard.length <= 3,
+  `${enRetard.length} en retard sur ${listeFactures.length} factures`
+);
+const datesFutures = listeFactures.filter((f) => f.issue_date > aujourdhui || (f.status === "paid" && f.paid_at > aujourdhui));
+verifier("aucune facture émise ou encaissée dans le futur", datesFutures.length === 0,
+  datesFutures.map((f) => `${f.invoice_number} ${f.issue_date}`).join(", "));
+const horsAnnee = emises.filter((f) => !/^(AC-)?\d{4}-\d{3}$/.test(f.invoice_number ?? "") || !String(f.invoice_number).includes(`${f.issue_date.slice(0, 4)}-`));
+verifier("chaque numéro est au format de l'application et de l'année de sa facture", emises.length > 0 && horsAnnee.length === 0,
+  horsAnnee.map((f) => `${f.invoice_number} émise le ${f.issue_date}`).slice(0, 4).join(", "));
+const nonTransmises = emises.filter((f) => !f.superpdp_invoice_id && !f.chorus_pro_ref);
+verifier("aucun arriéré « À transmettre » à la Plateforme Agréée", nonTransmises.length === 0,
+  `${nonTransmises.length} facture(s) émise(s) jamais transmise(s)`);
+
 const avant = await sortante.call("/api/profile");
 verifier("la démo est bien vivante avant la sortie", avant.status === 200, `HTTP ${avant.status}`);
 

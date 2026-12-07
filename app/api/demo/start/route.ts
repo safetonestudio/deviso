@@ -7,77 +7,16 @@ import { resolveAddress } from "@/lib/address";
 import { manquesPourEmission } from "@/lib/superpdp-precontrole";
 import { creerSignalement } from "@/lib/cabinet-signalements";
 import * as Sentry from "@sentry/nextjs";
-import { deduireCategorie, natureDepuisCatalogue, type NatureLigne } from "@/lib/nature-operation";
-
-/**
- * Adresses structurees (rue, code postal, ville, pays), derivees par la MEME
- * fonction que la creation d une vraie facture. Le 18/10/2026, la demo ne
- * portait que l adresse en une ligne : depuis la mise en production de la
- * Plateforme Agreee, ses 16 factures affichaient « Transmission impossible ».
- */
-function avecAdressesStructurees<T extends { seller_address?: string | null; client_address?: string | null }>(factures: T[]) {
-  return factures.map((f) => {
-    const v = resolveAddress({}, f.seller_address);
-    const c = resolveAddress({}, f.client_address);
-    return {
-      ...f,
-      seller_street: v.street, seller_postcode: v.postcode, seller_city: v.city, seller_country: v.country,
-      client_street: c.street, client_postcode: c.postcode, client_city: c.city, client_country: c.country,
-    };
-  });
-}
-
-// ─── Helpers date ─────────────────────────────────────────────────────────────
-/**
- * Nature (bien / prestation) des offres du catalogue de démonstration
- * (23/11/2026). Studio Créatif MD vend des prestations de design ; une seule
- * vente de biens, l'impression de cartes de visite, pour que le catalogue et
- * le devis mixte montrent les deux natures.
- */
-const NATURES_CATALOGUE_DEMO: { name: string; nature: NatureLigne }[] = [
-  { name: "Création logo + charte graphique", nature: "services" },
-  { name: "Audit UX complet", nature: "services" },
-  { name: "Landing page complète", nature: "services" },
-  { name: "Maquettes Figma (wireframes → haute fidélité)", nature: "services" },
-  { name: "Refonte UI site web", nature: "services" },
-  { name: "Droits de cession (web + print + réseaux)", nature: "services" },
-  { name: "Consulting UX / design", nature: "services" },
-  { name: "Formation design (intra-entreprise)", nature: "services" },
-  { name: "Retouches et révisions", nature: "services" },
-  { name: "Impression cartes de visite (500 ex.)", nature: "goods" },
-];
-const natureDemo = (n: string): NatureLigne => NATURES_CATALOGUE_DEMO.find((o) => o.name === n)?.nature ?? "services";
-
-/**
- * Chaque ligne semée porte sa nature : celle de l'offre du catalogue dont elle
- * porte le nom, sinon « prestation », ce que sont toutes les autres lignes de
- * ce jeu (design, conseil, formation, maintenance). Sur une facture, la nature
- * de l'opération est DÉDUITE des lignes, comme le fait la route de création.
- */
-function avecNatures<T extends { items?: { description: string }[]; operation_category?: string }>(docs: T[]): T[] {
-  return docs.map((d) => {
-    if (!d.items) return d;
-    const items = d.items.map((it) => ({ ...it, nature: natureDepuisCatalogue(it.description, NATURES_CATALOGUE_DEMO) ?? "services" }));
-    const out = { ...d, items } as T;
-    if ("operation_category" in d) {
-      const deduite = deduireCategorie(items).categorie;
-      if (deduite) (out as { operation_category?: string }).operation_category = deduite;
-    }
-    return out;
-  });
-}
-
-const now = new Date();
-const daysAgo = (d: number) =>
-  new Date(now.getTime() - d * 86400000).toISOString().split("T")[0];
-const daysFromNow = (d: number) =>
-  new Date(now.getTime() + d * 86400000).toISOString().split("T")[0];
-const tsAgo = (d: number) =>
-  new Date(now.getTime() - d * 86400000).toISOString();
+import { avecNatures, natureDemo, horloge, jeuDemo } from "@/lib/demo-jeu";
 
 // ─── Seed data ────────────────────────────────────────────────────────────────
 async function seedDemoData(userId: string): Promise<string[]> {
   const admin = createAdminClient();
+  // L'instant de CETTE connexion. Une constante de module serait figée au
+  // démarrage de l'instance serveur, qui peut rester chaude des heures.
+  const now = new Date();
+  const { daysAgo, daysFromNow, tsAgo } = horloge(now);
+  const an = (iso: string) => iso.slice(0, 4);
 
   // 1. Profile, Marie Durand, graphiste UX/UI, Studio Créatif MD, Pro
   // Utilise upsert (pas update) pour gérer le cas où le trigger Supabase
@@ -122,6 +61,10 @@ async function seedDemoData(userId: string): Promise<string[]> {
     // Pas de numero de TVA : c'est ce qui qualifie la franchise en base (293 B)
     // dans lib/exoneration.ts.
   };
+
+  // Devis et factures au jour de la connexion (lib/demo-jeu.ts) : numéros,
+  // compteurs, libellés de mois et dates en découlent.
+  const jeu = jeuDemo(now, userId, seller);
 
   // ── Clients récurrents ──────────────────────────────────────────────────────
   // 1. Agence Lumière (Sophie Martin), Lyon, client principal branding
@@ -237,644 +180,11 @@ async function seedDemoData(userId: string): Promise<string[]> {
   ]);
 
   // 3. Devis (proposals), mix de statuts pour showcaser toutes les features
-  await admin.from("proposals").insert(avecNatures([
-    // ── DEV-2026-001, Signé avec e-signature ────────────────────────────────
-    {
-      user_id: userId,
-      created_by: userId,
-      proposal_number: "DEV-2026-001",
-      title: "Refonte identité visuelle complète, Agence Lumière",
-      client_name: "Sophie Martin",
-      client_email: "contact@agence-lumiere.fr",
-      client_company: "Agence Lumière",
-      client_address: "45 avenue des Arts, 69001 Lyon",
-      client_siren: "812345678",
-      items: [
-        { id: crypto.randomUUID(), description: "Audit UX complet", quantity: 1, unit: "forfait", unit_price: 800, total: 800 },
-        { id: crypto.randomUUID(), description: "Création logo + charte graphique", quantity: 1, unit: "forfait", unit_price: 1800, total: 1800 },
-        { id: crypto.randomUUID(), description: "Maquettes Figma (wireframes → haute fidélité)", quantity: 1, unit: "forfait", unit_price: 1200, total: 1200 },
-        { id: crypto.randomUUID(), description: "Droits de cession (web + print + réseaux)", quantity: 1, unit: "forfait", unit_price: 600, total: 600 },
-      ],
-      total_ht: 4400, tva_rate: 0, total_ttc: 4400,
-      status: "signed",
-      valid_until: daysAgo(45),
-      payment_terms: "30% à la commande, 70% à la livraison, Pénalités de retard : 3× taux légal (art. L441-10 C.Com.)",
-      notes: "Livraison en 5 semaines. Inclut 2 cycles de révisions. Fichiers sources livrés à réception du solde.",
-      share_token: crypto.randomUUID(),
-      signed_at: tsAgo(52),
-      signer_name: "Sophie Martin",
-      viewed_at: tsAgo(58),
-      reminder_count: 0,
-      created_at: tsAgo(65),
-      updated_at: tsAgo(52),
-    },
-    // ── DEV-2026-002, Signé B2G (Chorus Pro) ────────────────────────────────
-    {
-      user_id: userId,
-      created_by: userId,
-      proposal_number: "DEV-2026-002",
-      title: "Audit UX + maquettes portail citoyen",
-      client_name: "Thomas Lefebvre",
-      client_email: "numerique@saint-cloud.fr",
-      client_company: "Mairie de Saint-Cloud",
-      client_address: "2 place Charles de Gaulle, 92210 Saint-Cloud",
-      client_siren: "219202100",
-      items: [
-        { id: crypto.randomUUID(), description: "Audit UX complet du portail citoyen", quantity: 1, unit: "forfait", unit_price: 800, total: 800 },
-        { id: crypto.randomUUID(), description: "Maquettes Figma (wireframes → haute fidélité)", quantity: 1, unit: "forfait", unit_price: 1200, total: 1200 },
-        { id: crypto.randomUUID(), description: "Consulting UX, Comité de pilotage (4 séances)", quantity: 4, unit: "heure", unit_price: 150, total: 600 },
-      ],
-      total_ht: 2600, tva_rate: 0, total_ttc: 2600,
-      status: "signed",
-      valid_until: daysAgo(28),
-      payment_terms: "Paiement à 30 jours fin de mois, Facturation via Chorus Pro",
-      notes: "Marché public. Numéro d'engagement : MP-2026-041.",
-      share_token: crypto.randomUUID(),
-      signed_at: tsAgo(46),
-      signer_name: "Thomas Lefebvre",
-      viewed_at: tsAgo(50),
-      reminder_count: 0,
-      created_at: tsAgo(56),
-      updated_at: tsAgo(46),
-    },
-    // ── DEV-2026-003, Envoyé + relancé (showcase relances) ──────────────────
-    {
-      user_id: userId,
-      created_by: userId,
-      proposal_number: "DEV-2026-003",
-      title: "Refonte UI site web + landing page",
-      client_name: "Lucas Petit",
-      client_email: "hello@startupx.io",
-      client_company: "StartupX",
-      client_address: "12 rue du Faubourg, 75011 Paris",
-      client_siren: "903456712",
-      items: [
-        { id: crypto.randomUUID(), description: "Refonte UI site web (8 pages clés)", quantity: 1, unit: "forfait", unit_price: 2000, total: 2000 },
-        { id: crypto.randomUUID(), description: "Landing page complète (page acquisition)", quantity: 1, unit: "forfait", unit_price: 1500, total: 1500 },
-        { id: crypto.randomUUID(), description: "Droits de cession (web + réseaux)", quantity: 1, unit: "forfait", unit_price: 600, total: 600 },
-      ],
-      total_ht: 4100, tva_rate: 0, total_ttc: 4100,
-      status: "sent",
-      valid_until: daysFromNow(12),
-      payment_terms: "40% à la commande, 60% à la livraison, Pénalités : 3× taux légal",
-      notes: "Délai de réalisation : 4 semaines. Hébergement non inclus.",
-      share_token: crypto.randomUUID(),
-      signed_at: null,
-      signer_name: null,
-      viewed_at: tsAgo(8),
-      reminder_count: 1,
-      last_reminder_sent_at: tsAgo(5),
-      created_at: tsAgo(18),
-      updated_at: tsAgo(5),
-    },
-    // ── DEV-2026-004, Vu (en attente de signature) ───────────────────────────
-    {
-      user_id: userId,
-      created_by: userId,
-      proposal_number: "DEV-2026-004",
-      title: "Refonte e-commerce Boutique Élégance",
-      client_name: "Camille Rousseau",
-      client_email: "contact@boutique-elegance.fr",
-      client_company: "Boutique Élégance",
-      client_address: "22 rue du Commerce, 31000 Toulouse",
-      client_siren: "754321896",
-      items: [
-        { id: crypto.randomUUID(), description: "Audit UX complet boutique en ligne", quantity: 1, unit: "forfait", unit_price: 800, total: 800 },
-        { id: crypto.randomUUID(), description: "Refonte UI site web (12 pages clés)", quantity: 1, unit: "forfait", unit_price: 2000, total: 2000 },
-        { id: crypto.randomUUID(), description: "Maquettes Figma desktop + mobile", quantity: 1, unit: "forfait", unit_price: 1200, total: 1200 },
-        { id: crypto.randomUUID(), description: "Droits de cession (web + réseaux)", quantity: 1, unit: "forfait", unit_price: 600, total: 600 },
-      ],
-      total_ht: 4600, tva_rate: 0, total_ttc: 4600,
-      status: "viewed",
-      valid_until: daysFromNow(22),
-      payment_terms: "30% à la commande, 40% mi-projet, 30% à la livraison",
-      notes: "Intégration Shopify incluse. Délai : 6 semaines. Option maintenance disponible.",
-      share_token: crypto.randomUUID(),
-      signed_at: null,
-      signer_name: null,
-      viewed_at: tsAgo(3),
-      reminder_count: 0,
-      created_at: tsAgo(12),
-      updated_at: tsAgo(3),
-    },
-    // ── DEV-2026-005, Brouillon (showcase draft) ────────────────────────────
-    {
-      user_id: userId,
-      created_by: userId,
-      proposal_number: "DEV-2026-005",
-      title: "Formation UX/UI, 2 jours, Cabinet Martin",
-      client_name: "Pierre Bernard",
-      client_email: "contact@cabinetmartin.fr",
-      client_company: "Cabinet Martin & Associés",
-      client_address: "8 place de la Bourse, 33000 Bordeaux",
-      client_siren: "442198735",
-      items: [
-        { id: crypto.randomUUID(), description: "Formation design intra-entreprise, 2 journées × 7h", quantity: 14, unit: "heure", unit_price: 200, total: 2800 },
-        { id: crypto.randomUUID(), description: "Supports de cours personnalisés (création)", quantity: 1, unit: "forfait", unit_price: 400, total: 400 },
-      ],
-      total_ht: 3200, tva_rate: 0, total_ttc: 3200,
-      status: "draft",
-      valid_until: daysFromNow(30),
-      payment_terms: "100% à la commande, Annulation possible jusqu'à J-7",
-      notes: "Dates à confirmer. Présentiel à Bordeaux ou distanciel.",
-      share_token: crypto.randomUUID(),
-      signed_at: null,
-      signer_name: null,
-      viewed_at: null,
-      reminder_count: 0,
-      created_at: tsAgo(2),
-      updated_at: tsAgo(2),
-    },
-    // ── DEV-2026-006, Brouillon mixte : prestation + vente de biens ─────────
-    {
-      user_id: userId,
-      created_by: userId,
-      proposal_number: "DEV-2026-006",
-      title: "Logo et cartes de visite, Boutique Élégance",
-      client_name: "Camille Rousseau",
-      client_email: "contact@boutique-elegance.fr",
-      client_company: "Boutique Élégance",
-      client_address: "22 rue du Commerce, 31000 Toulouse",
-      client_siren: "754321896",
-      items: [
-        { id: crypto.randomUUID(), description: "Création logo + charte graphique", quantity: 1, unit: "forfait", unit_price: 1800, total: 1800 },
-        { id: crypto.randomUUID(), description: "Impression cartes de visite (500 ex.)", quantity: 2, unit: "lot", unit_price: 95, total: 190 },
-      ],
-      total_ht: 1990, tva_rate: 0, total_ttc: 1990,
-      status: "draft",
-      valid_until: daysFromNow(30),
-      payment_terms: "30% à la commande, solde à la livraison",
-      notes: "Devis mixte : une prestation de design et une vente de biens (impression). La facture en déduira une opération mixte.",
-      share_token: crypto.randomUUID(),
-      signed_at: null,
-      signer_name: null,
-      viewed_at: null,
-      reminder_count: 0,
-      created_at: tsAgo(1),
-      updated_at: tsAgo(1),
-    },
-  ]));
+  await admin.from("proposals").insert(jeu.devis);
 
-  // 4. Factures, 12 mois (juillet 2025 → juin 2026)
-  //    Saisonnalité réaliste : été calme, rentrée forte, hiver modéré, printemps soutenu
-  //    CA total ~34 000 € HT sur 12 mois (solo graphiste/UX Pro)
-  const facturesDemo = avecNatures(avecAdressesStructurees([
-    // ═══ H2 2025 ════════════════════════════════════════════════════════════
-
-    // ── Juillet 2025, 1 800 € HT ─────────────────────────────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-001",
-      ...seller,
-      client_name: "Sophie Martin",
-      client_email: "contact@agence-lumiere.fr",
-      client_company: "Agence Lumière",
-      client_address: "45 avenue des Arts, 69001 Lyon",
-      client_siren: "812345678",
-      items: [
-        { id: crypto.randomUUID(), description: "Création logo + charte graphique", quantity: 1, unit: "forfait", unit_price: 1800, total: 1800 },
-      ],
-      total_ht: 1800, tva_rate: 0, total_ttc: 1800,
-      status: "paid",
-      issue_date: daysAgo(365), due_date: daysAgo(335),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(365), updated_at: tsAgo(336),
-    },
-
-    // ── Août 2025, 1 800 € HT (consulting) ───────────────────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-002",
-      ...seller,
-      client_name: "Lucas Petit",
-      client_email: "hello@startupx.io",
-      client_company: "StartupX",
-      client_address: "12 rue du Faubourg, 75011 Paris",
-      client_siren: "903456712",
-      items: [
-        { id: crypto.randomUUID(), description: "Consulting UX / design, Juillet–Août 2025", quantity: 12, unit: "heure", unit_price: 150, total: 1800 },
-      ],
-      total_ht: 1800, tva_rate: 0, total_ttc: 1800,
-      status: "paid",
-      issue_date: daysAgo(335), due_date: daysAgo(305),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(335), updated_at: tsAgo(306),
-    },
-
-    // ── Septembre 2025, 2 000 € HT (audit + maquettes) ──────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-003",
-      ...seller,
-      client_name: "Pierre Bernard",
-      client_email: "contact@cabinetmartin.fr",
-      client_company: "Cabinet Martin & Associés",
-      client_address: "8 place de la Bourse, 33000 Bordeaux",
-      client_siren: "442198735",
-      items: [
-        { id: crypto.randomUUID(), description: "Audit UX complet site cabinet", quantity: 1, unit: "forfait", unit_price: 800, total: 800 },
-        { id: crypto.randomUUID(), description: "Maquettes Figma (wireframes → haute fidélité)", quantity: 1, unit: "forfait", unit_price: 1200, total: 1200 },
-      ],
-      total_ht: 2000, tva_rate: 0, total_ttc: 2000,
-      status: "paid",
-      issue_date: daysAgo(305), due_date: daysAgo(275),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(305), updated_at: tsAgo(276),
-    },
-    // ── Septembre 2025, 1 500 € HT (landing page) ────────────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-004",
-      ...seller,
-      client_name: "Sophie Martin",
-      client_email: "contact@agence-lumiere.fr",
-      client_company: "Agence Lumière",
-      client_address: "45 avenue des Arts, 69001 Lyon",
-      client_siren: "812345678",
-      items: [
-        { id: crypto.randomUUID(), description: "Landing page complète (refonte page services)", quantity: 1, unit: "forfait", unit_price: 1500, total: 1500 },
-      ],
-      total_ht: 1500, tva_rate: 0, total_ttc: 1500,
-      status: "paid",
-      issue_date: daysAgo(290), due_date: daysAgo(260),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(290), updated_at: tsAgo(261),
-    },
-
-    // ── Octobre 2025, 2 600 € HT (refonte UI boutique) ───────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-005",
-      ...seller,
-      client_name: "Camille Rousseau",
-      client_email: "contact@boutique-elegance.fr",
-      client_company: "Boutique Élégance",
-      client_address: "22 rue du Commerce, 31000 Toulouse",
-      client_siren: "754321896",
-      items: [
-        { id: crypto.randomUUID(), description: "Refonte UI boutique en ligne (8 pages clés)", quantity: 1, unit: "forfait", unit_price: 2000, total: 2000 },
-        { id: crypto.randomUUID(), description: "Droits de cession (web + réseaux)", quantity: 1, unit: "forfait", unit_price: 600, total: 600 },
-      ],
-      total_ht: 2600, tva_rate: 0, total_ttc: 2600,
-      status: "paid",
-      issue_date: daysAgo(274), due_date: daysAgo(244),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(274), updated_at: tsAgo(245),
-    },
-    // ── Octobre 2025, 2 000 € HT (refonte UI StartupX) ──────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-006",
-      ...seller,
-      client_name: "Lucas Petit",
-      client_email: "hello@startupx.io",
-      client_company: "StartupX",
-      client_address: "12 rue du Faubourg, 75011 Paris",
-      client_siren: "903456712",
-      items: [
-        { id: crypto.randomUUID(), description: "Refonte UI site web StartupX (6 pages)", quantity: 1, unit: "forfait", unit_price: 2000, total: 2000 },
-      ],
-      total_ht: 2000, tva_rate: 0, total_ttc: 2000,
-      status: "paid",
-      issue_date: daysAgo(260), due_date: daysAgo(230),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(260), updated_at: tsAgo(231),
-    },
-
-    // ── Novembre 2025, 1 600 € HT (formation design) ─────────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-007",
-      ...seller,
-      client_name: "Sophie Martin",
-      client_email: "contact@agence-lumiere.fr",
-      client_company: "Agence Lumière",
-      client_address: "45 avenue des Arts, 69001 Lyon",
-      client_siren: "812345678",
-      items: [
-        { id: crypto.randomUUID(), description: "Formation design intra-entreprise, 8h", quantity: 8, unit: "heure", unit_price: 200, total: 1600 },
-      ],
-      total_ht: 1600, tva_rate: 0, total_ttc: 1600,
-      status: "paid",
-      issue_date: daysAgo(244), due_date: daysAgo(214),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(244), updated_at: tsAgo(215),
-    },
-    // ── Novembre 2025, 1 500 € HT (consulting Cabinet) ──────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-008",
-      ...seller,
-      client_name: "Pierre Bernard",
-      client_email: "contact@cabinetmartin.fr",
-      client_company: "Cabinet Martin & Associés",
-      client_address: "8 place de la Bourse, 33000 Bordeaux",
-      client_siren: "442198735",
-      items: [
-        { id: crypto.randomUUID(), description: "Consulting UX / design, Oct.–Nov. 2025", quantity: 10, unit: "heure", unit_price: 150, total: 1500 },
-      ],
-      total_ht: 1500, tva_rate: 0, total_ttc: 1500,
-      status: "paid",
-      issue_date: daysAgo(230), due_date: daysAgo(200),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(230), updated_at: tsAgo(201),
-    },
-
-    // ── Décembre 2025, 1 800 € HT (maquettes + droits) ──────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2025-009",
-      ...seller,
-      client_name: "Lucas Petit",
-      client_email: "hello@startupx.io",
-      client_company: "StartupX",
-      client_address: "12 rue du Faubourg, 75011 Paris",
-      client_siren: "903456712",
-      items: [
-        { id: crypto.randomUUID(), description: "Maquettes Figma nouvelle app (wireframes → haute fidélité)", quantity: 1, unit: "forfait", unit_price: 1200, total: 1200 },
-        { id: crypto.randomUUID(), description: "Droits de cession (web + réseaux)", quantity: 1, unit: "forfait", unit_price: 600, total: 600 },
-      ],
-      total_ht: 1800, tva_rate: 0, total_ttc: 1800,
-      status: "paid",
-      issue_date: daysAgo(213), due_date: daysAgo(183),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(213), updated_at: tsAgo(184),
-    },
-
-    // ═══ S1 2026 ════════════════════════════════════════════════════════════
-
-    // ── Janvier 2026, 1 500 € HT (landing page Boutique) ─────────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2026-001",
-      ...seller,
-      client_name: "Camille Rousseau",
-      client_email: "contact@boutique-elegance.fr",
-      client_company: "Boutique Élégance",
-      client_address: "22 rue du Commerce, 31000 Toulouse",
-      client_siren: "754321896",
-      items: [
-        { id: crypto.randomUUID(), description: "Landing page complète, Collection printemps 2026", quantity: 1, unit: "forfait", unit_price: 1500, total: 1500 },
-      ],
-      total_ht: 1500, tva_rate: 0, total_ttc: 1500,
-      status: "paid",
-      issue_date: daysAgo(180), due_date: daysAgo(150),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(180), updated_at: tsAgo(151),
-    },
-
-    // ── Février 2026, 1 700 € HT (audit + consulting Cabinet) ───────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2026-002",
-      ...seller,
-      client_name: "Pierre Bernard",
-      client_email: "contact@cabinetmartin.fr",
-      client_company: "Cabinet Martin & Associés",
-      client_address: "8 place de la Bourse, 33000 Bordeaux",
-      client_siren: "442198735",
-      items: [
-        { id: crypto.randomUUID(), description: "Audit UX complet site cabinet (refonte partielle)", quantity: 1, unit: "forfait", unit_price: 800, total: 800 },
-        { id: crypto.randomUUID(), description: "Consulting UX / design, Suivi recommandations", quantity: 6, unit: "heure", unit_price: 150, total: 900 },
-      ],
-      total_ht: 1700, tva_rate: 0, total_ttc: 1700,
-      status: "paid",
-      issue_date: daysAgo(149), due_date: daysAgo(119),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(149), updated_at: tsAgo(120),
-    },
-
-    // ── Mars 2026, 3 500 € HT (refonte UI + landing Agence) ──────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2026-003",
-      ...seller,
-      client_name: "Sophie Martin",
-      client_email: "contact@agence-lumiere.fr",
-      client_company: "Agence Lumière",
-      client_address: "45 avenue des Arts, 69001 Lyon",
-      client_siren: "812345678",
-      items: [
-        { id: crypto.randomUUID(), description: "Refonte UI site web Agence Lumière", quantity: 1, unit: "forfait", unit_price: 2000, total: 2000 },
-        { id: crypto.randomUUID(), description: "Landing page complète (page cas clients)", quantity: 1, unit: "forfait", unit_price: 1500, total: 1500 },
-      ],
-      total_ht: 3500, tva_rate: 0, total_ttc: 3500,
-      status: "paid",
-      issue_date: daysAgo(120), due_date: daysAgo(90),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(120), updated_at: tsAgo(91),
-    },
-
-    // ── Avril 2026, 2 200 € HT (formation + consulting StartupX) ─────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2026-004",
-      ...seller,
-      client_name: "Lucas Petit",
-      client_email: "hello@startupx.io",
-      client_company: "StartupX",
-      client_address: "12 rue du Faubourg, 75011 Paris",
-      client_siren: "903456712",
-      items: [
-        { id: crypto.randomUUID(), description: "Formation design intra-entreprise, 8h", quantity: 8, unit: "heure", unit_price: 200, total: 1600 },
-        { id: crypto.randomUUID(), description: "Consulting UX / design, Workshop produit", quantity: 4, unit: "heure", unit_price: 150, total: 600 },
-      ],
-      total_ht: 2200, tva_rate: 0, total_ttc: 2200,
-      status: "paid",
-      issue_date: daysAgo(90), due_date: daysAgo(60),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(90), updated_at: tsAgo(61),
-    },
-
-    // ── Mai 2026, 1 800 € HT (maquettes + droits Boutique) ───────────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2026-005",
-      ...seller,
-      client_name: "Camille Rousseau",
-      client_email: "contact@boutique-elegance.fr",
-      client_company: "Boutique Élégance",
-      client_address: "22 rue du Commerce, 31000 Toulouse",
-      client_siren: "754321896",
-      items: [
-        { id: crypto.randomUUID(), description: "Maquettes Figma collection été, desktop + mobile", quantity: 1, unit: "forfait", unit_price: 1200, total: 1200 },
-        { id: crypto.randomUUID(), description: "Droits de cession (web + réseaux)", quantity: 1, unit: "forfait", unit_price: 600, total: 600 },
-      ],
-      total_ht: 1800, tva_rate: 0, total_ttc: 1800,
-      status: "paid",
-      issue_date: daysAgo(60), due_date: daysAgo(30),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(60), updated_at: tsAgo(31),
-    },
-    // ── Mai 2026, 2 600 € HT, B2G Mairie Saint-Cloud (Chorus Pro) ───────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2026-006",
-      ...seller,
-      client_name: "Thomas Lefebvre",
-      client_email: "numerique@saint-cloud.fr",
-      client_company: "Mairie de Saint-Cloud",
-      client_address: "2 place Charles de Gaulle, 92210 Saint-Cloud",
-      client_siren: "219202100",
-      items: [
-        { id: crypto.randomUUID(), description: "Audit UX portail citoyen", quantity: 1, unit: "forfait", unit_price: 800, total: 800 },
-        { id: crypto.randomUUID(), description: "Maquettes Figma portail citoyen (wireframes → haute fidélité)", quantity: 1, unit: "forfait", unit_price: 1200, total: 1200 },
-        { id: crypto.randomUUID(), description: "Consulting UX, Comité de pilotage (4 séances)", quantity: 4, unit: "heure", unit_price: 150, total: 600 },
-      ],
-      total_ht: 2600, tva_rate: 0, total_ttc: 2600,
-      status: "paid",
-      issue_date: daysAgo(55), due_date: daysAgo(25),
-      payment_terms: "30 jours fin de mois, Chorus Pro",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      chorus_pro_ref: "CHR-2026-0048372",
-      chorus_pro_submitted_at: tsAgo(55),
-      reminder_count: 0,
-      created_at: tsAgo(55), updated_at: tsAgo(26),
-    },
-
-    // ── Juin 2026, 1 800 € HT, payée (logo client référencé) ───────────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2026-007",
-      ...seller,
-      client_name: "Sophie Martin",
-      client_email: "contact@agence-lumiere.fr",
-      client_company: "Agence Lumière",
-      client_address: "45 avenue des Arts, 69001 Lyon",
-      client_siren: "812345678",
-      items: [
-        { id: crypto.randomUUID(), description: "Création logo + charte graphique (client référencé Agence Lumière)", quantity: 1, unit: "forfait", unit_price: 1800, total: 1800 },
-      ],
-      total_ht: 1800, tva_rate: 0, total_ttc: 1800,
-      status: "paid",
-      issue_date: daysAgo(22), due_date: daysAgo(8),
-      payment_terms: "14 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(22), updated_at: tsAgo(2),
-    },
-    // ── Juin 2026, 660 € HT, envoyée en retard (showcase relances) ──────
-    {
-      user_id: userId,
-      invoice_number: "FAC-2026-008",
-      ...seller,
-      client_name: "Pierre Bernard",
-      client_email: "contact@cabinetmartin.fr",
-      client_company: "Cabinet Martin & Associés",
-      client_address: "8 place de la Bourse, 33000 Bordeaux",
-      client_siren: "442198735",
-      items: [
-        { id: crypto.randomUUID(), description: "Retouches et révisions, Charte graphique", quantity: 4, unit: "heure", unit_price: 90, total: 360 },
-        { id: crypto.randomUUID(), description: "Consulting UX, Bilan semestriel", quantity: 2, unit: "heure", unit_price: 150, total: 300 },
-      ],
-      total_ht: 660, tva_rate: 0, total_ttc: 660,
-      status: "sent",
-      issue_date: daysAgo(18), due_date: daysAgo(4), // échéance dépassée → relance active
-      payment_terms: "14 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 1,
-      last_reminder_sent_at: tsAgo(3),
-      created_at: tsAgo(18), updated_at: tsAgo(3),
-    },
-    // ── Juin 2026, acompte 30% envoyé (showcase feature acompte) ─────────
-    {
-      user_id: userId,
-      invoice_number: "AC-2026-001",
-      ...seller,
-      client_name: "Camille Rousseau",
-      client_email: "contact@boutique-elegance.fr",
-      client_company: "Boutique Élégance",
-      client_address: "22 rue du Commerce, 31000 Toulouse",
-      client_siren: "754321896",
-      items: [
-        { id: crypto.randomUUID(), description: "Refonte e-commerce Boutique Élégance, Acompte 30%", quantity: 1, unit: "forfait", unit_price: 1380, total: 1380 },
-      ],
-      total_ht: 1380, tva_rate: 0, total_ttc: 1380,
-      status: "sent",
-      issue_date: daysAgo(10), due_date: daysFromNow(20),
-      payment_terms: "30 jours net",
-      invoice_type: "acompte", deposit_percentage: 30,
-      type_code: "380", operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: tsAgo(10), updated_at: tsAgo(10),
-    },
-    // ── Juin 2026, brouillon maintenance récurrente ──────────────────────
-    // Sans numéro : un brouillon n'en reçoit qu'à l'émission (01/12/2026).
-    {
-      user_id: userId,
-      invoice_number: null,
-      ...seller,
-      client_name: "Lucas Petit",
-      client_email: "hello@startupx.io",
-      client_company: "StartupX",
-      client_address: "12 rue du Faubourg, 75011 Paris",
-      client_siren: "903456712",
-      items: [
-        { id: crypto.randomUUID(), description: "Maintenance et support technique, Juin 2026", quantity: 1, unit: "forfait", unit_price: 400, total: 400 },
-      ],
-      total_ht: 400, tva_rate: 0, total_ttc: 400,
-      status: "draft",
-      issue_date: daysAgo(0), due_date: daysFromNow(30),
-      payment_terms: "30 jours net",
-      invoice_type: "standard", type_code: "380",
-      operation_category: "services", payment_on_debit: false,
-      reminder_count: 0,
-      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    },
-  ]));
-  // Livre des recettes : une facture payée porte une date et un mode
-  // d'encaissement, comme dans la vraie vie, sinon la démo affiche un livre
-  // rempli de dates « estimées ».
-  for (const [i, f] of (facturesDemo as unknown as Record<string, unknown>[]).entries()) {
-    if (f.status !== "paid") continue;
-    if (!f.paid_at) f.paid_at = String(f.updated_at ?? f.issue_date).slice(0, 10);
-    if (!f.payment_mode) f.payment_mode = i % 3 === 0 ? "carte" : "virement";
-  }
+  // 4. Factures, les 12 mois qui finissent aujourd'hui (~31 700 € HT encaissés,
+  //    solo graphiste/UX Pro) : payées pour l'essentiel, une seule en retard.
+  const facturesDemo = jeu.factures;
   const { error: erreurFactures } = await admin.from("invoices").insert(facturesDemo);
   if (erreurFactures) throw erreurFactures;
 
@@ -890,22 +200,15 @@ async function seedDemoData(userId: string): Promise<string[]> {
   }
 
   // 4 bis. Remettre les compteurs de numérotation au niveau de ce qui vient
-  // d'être semé. Les factures de démonstration portent des numéros écrits en
-  // dur ; sans ce rattrapage, le premier acompte créé par le visiteur se verrait
-  // attribuer « AC-2026-001 », déjà pris ci-dessus, et l'index unique
-  // (user_id, invoice_number) refuserait l'écriture, 500 sans explication.
-  // Les générateurs SQL savent depuis le 20/09 sauter un numéro déjà pris,
-  // mais un compteur juste vaut mieux qu'un rattrapage : la démo enchaîne
-  // naturellement sur AC-2026-002.
-  await admin.from("document_sequences").upsert(
-    {
-      user_id: userId,
-      doc_type: "invoice_acompte",
-      year: new Date().getFullYear(),
-      last_seq: 1,
-    },
+  // d'être semé (devis, factures, acomptes, pour chaque année présente). Sans
+  // ce rattrapage, le premier document créé par le visiteur se verrait
+  // attribuer un numéro déjà pris (20/09/2026 : 500 sans explication). La démo
+  // enchaîne ainsi sur le numéro suivant de chaque série.
+  const { error: erreurCompteurs } = await admin.from("document_sequences").upsert(
+    jeu.sequences.map((q) => ({ user_id: userId, ...q })),
     { onConflict: "user_id,doc_type,year" }
   );
+  if (erreurCompteurs) throw erreurCompteurs;
 
   // 5. Membres d'équipe
   // Membres d equipe : vrais comptes de demonstration (sans mot de passe connu ni
@@ -975,8 +278,8 @@ async function seedDemoData(userId: string): Promise<string[]> {
   // Devis attribues aux membres, coherents avec leurs droits : Emma (droit d envoi)
   // porte les devis envoye et vu, Thomas (sans droit d envoi) le brouillon.
   for (const [numeros, auteur] of [
-    [["DEV-2026-003", "DEV-2026-004"], emmaId],
-    [["DEV-2026-005"], thomasId],
+    [jeu.auteurs.emma, emmaId],
+    [jeu.auteurs.thomas, thomasId],
   ] as const) {
     const { error: errAuteur } = await admin
       .from("proposals")
@@ -986,7 +289,11 @@ async function seedDemoData(userId: string): Promise<string[]> {
     if (errAuteur) throw errAuteur;
   }
 
-  // 6. Facture récurrente (maintenance StartupX)
+  // 6. Facture récurrente (maintenance StartupX), émise le 1er de chaque mois.
+  const aujourdhui = daysAgo(0);
+  const [aa, mm] = [Number(aujourdhui.slice(0, 4)), Number(aujourdhui.slice(5, 7))];
+  const premierDuMoisSuivant = mm === 12 ? `${aa + 1}-01-01` : `${aa}-${String(mm + 1).padStart(2, "0")}-01`;
+  const debutContrat = `${mm === 12 ? aa : aa - 1}-${String(mm === 12 ? 1 : mm + 1).padStart(2, "0")}-01`;
   await admin.from("recurring_invoices").insert(avecNatures([
     {
       user_id: userId,
@@ -1000,10 +307,10 @@ async function seedDemoData(userId: string): Promise<string[]> {
       ],
       tva_rate: 0,
       payment_terms: "30 jours net",
-      notes: "Contrat de maintenance signé le 01/01/2026",
+      notes: `Contrat de maintenance signé le ${debutContrat.split("-").reverse().join("/")}`,
       interval: "monthly",
       day_of_month: 1,
-      next_billing_date: daysFromNow(2),
+      next_billing_date: premierDuMoisSuivant,
       active: true,
     },
   ]));
@@ -1068,7 +375,7 @@ async function seedDemoData(userId: string): Promise<string[]> {
     company_id: "DEMO-000000009",
     directory_id: "demo-annuaire",
     directory_address: "0225:821347561_000000009",
-    connected_at: tsAgo(28),
+    connected_at: tsAgo(370),
     last_sync_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   });
@@ -1081,21 +388,21 @@ async function seedDemoData(userId: string): Promise<string[]> {
   await admin.from("superpdp_invoices").insert([
     {
       id: paId(), user_id: userId, direction: "in", processing_rule: "B2B",
-      number: "IMP-2026-0453", issue_date: daysAgo(6), payment_due_date: daysFromNow(24),
+      number: `IMP-${an(daysAgo(6))}-0453`, issue_date: daysAgo(6), payment_due_date: daysFromNow(24),
       currency_code: "EUR", seller_name: "Imprimerie Gutenberg", buyer_name: "Studio Créatif MD",
       total_without_vat: 480, total_vat: 96, total_with_vat: 576, amount_due: 576,
       last_status_code: "fr:200", received_at: tsAgo(6),
     },
     {
       id: paId(), user_id: userId, direction: "in", processing_rule: "B2B",
-      number: "CLD-2026-99821", issue_date: daysAgo(2), payment_due_date: daysFromNow(28),
+      number: `CLD-${an(daysAgo(2))}-99821`, issue_date: daysAgo(2), payment_due_date: daysFromNow(28),
       currency_code: "EUR", seller_name: "Hébergement Cloud FR", buyer_name: "Studio Créatif MD",
       total_without_vat: 89, total_vat: 17.8, total_with_vat: 106.8, amount_due: 106.8,
       last_status_code: "fr:200", received_at: tsAgo(2),
     },
     {
       id: paId(), user_id: userId, direction: "in", processing_rule: "B2B",
-      number: "FL-2026-0071", issue_date: daysAgo(24), payment_due_date: daysAgo(5),
+      number: `FL-${an(daysAgo(24))}-0071`, issue_date: daysAgo(24), payment_due_date: daysAgo(5),
       currency_code: "EUR", seller_name: "Fournitures Léon", buyer_name: "Studio Créatif MD",
       total_without_vat: 1240, total_vat: 248, total_with_vat: 1488, amount_due: 1488,
       last_status_code: "fr:210", received_at: tsAgo(24),
@@ -1108,35 +415,38 @@ async function seedDemoData(userId: string): Promise<string[]> {
   // achats doit solder l'avance et ne pas déduire deux fois la TVA.
   const menuiserie = { nom: "Menuiserie Arnaud", siren: "512345675" };
   await admin.from("superpdp_invoices").insert([
-    ligneSuperpdp({ numero: "MA-2026-AC07", date: daysAgo(30), fournisseur: menuiserie, type: 386, statut: "fr:212",
+    ligneSuperpdp({ numero: `MA-${an(daysAgo(30))}-AC07`, date: daysAgo(30), fournisseur: menuiserie, type: 386, statut: "fr:212",
       lignes: [{ libelle: "Acompte 25 % agencement atelier", ht: 1000, taux: 20 }] }, userId, paId(), "Studio Créatif MD"),
-    ligneSuperpdp({ numero: "MA-2026-0118", date: daysAgo(4), fournisseur: menuiserie, type: 380,
+    ligneSuperpdp({ numero: `MA-${an(daysAgo(4))}-0118`, date: daysAgo(4), fournisseur: menuiserie, type: 380,
       lignes: [{ libelle: "Agencement atelier, solde", ht: 3000, taux: 20 }], dejaVerse: 1200,
-      precedentes: [{ numero: "MA-2026-AC07", type: 386 }] }, userId, paId(), "Studio Créatif MD"),
+      precedentes: [{ numero: `MA-${an(daysAgo(30))}-AC07`, type: 386 }] }, userId, paId(), "Studio Créatif MD"),
   ]);
 
-  // Deux factures de la démo déjà transmises à la Plateforme Agréée (badge
-  // « Transmise » sur la liste des factures), avec leur ligne miroir "out".
+  // Factures émises déjà transmises à la Plateforme Agréée, à leur date
+  // d'émission, avec leur ligne miroir "out" : une vraie entreprise transmet en
+  // émettant. Le 07/12/2026, seules deux l'étaient et la liste annonçait
+  // « 16 à transmettre », un arriéré qui n'a aucun sens dans une vitrine. La
+  // facture B2G passe par Chorus Pro (chorus_pro_ref), pas par la plateforme.
   const { data: dejaEmises } = await admin
     .from("invoices")
-    .select("id, invoice_number, total_ttc, client_company")
+    .select("id, invoice_number, total_ttc, client_company, status, issue_date, chorus_pro_ref")
     .eq("user_id", userId)
-    .in("status", ["sent", "paid"])
-    .limit(2);
-  for (const [i, fac] of (dejaEmises ?? []).entries()) {
+    .in("status", ["sent", "paid"]);
+  for (const fac of (dejaEmises ?? []).filter((f) => !f.chorus_pro_ref)) {
     const mirId = paId();
-    const statut = i === 0 ? "fr:212" : "fr:202"; // encaissée / reçue par la plateforme
-    await admin
+    const statut = fac.status === "paid" ? "fr:212" : "fr:202"; // encaissée / reçue par le client
+    const { error: errPa } = await admin
       .from("invoices")
-      .update({ superpdp_invoice_id: mirId, superpdp_status: statut })
+      .update({ superpdp_invoice_id: mirId, superpdp_status: statut, superpdp_status_date: `${fac.issue_date}T10:00:00.000Z` })
       .eq("id", fac.id);
+    if (errPa) throw errPa;
     await admin.from("superpdp_invoices").insert({
       id: mirId, user_id: userId, direction: "out", processing_rule: "B2B",
-      number: fac.invoice_number, issue_date: daysAgo(14 + i),
+      number: fac.invoice_number, issue_date: fac.issue_date,
       currency_code: "EUR", seller_name: "Studio Créatif MD",
       buyer_name: fac.client_company ?? "Client",
       total_with_vat: fac.total_ttc ?? null, amount_due: fac.total_ttc ?? null,
-      last_status_code: statut, synced_at: new Date().toISOString(),
+      last_status_code: statut, synced_at: now.toISOString(),
     });
   }
 
@@ -1145,20 +455,20 @@ async function seedDemoData(userId: string): Promise<string[]> {
   await admin.from("superpdp_achats_int").insert([
     {
       user_id: userId, fournisseur_nom: "Kreativ Software GmbH", fournisseur_pays: "DE",
-      fournisseur_tva: "DE811569869", numero: "RE-2026-2043", date_facture: daysAgo(12),
+      fournisseur_tva: "DE811569869", numero: `RE-${an(daysAgo(12))}-2043`, date_facture: daysAgo(12),
       categorie: "services", devise: "EUR", montant_ht: 2400, taux_tva: 0, montant_tva: 0,
       superpdp_id: paId(), transmission_status: "transmis", transmitted_at: tsAgo(11), retry_count: 0,
     },
     {
       user_id: userId, fournisseur_nom: "Studio Milano SRL", fournisseur_pays: "IT",
-      fournisseur_tva: "IT12345678903", numero: "FT-2026-118", date_facture: daysAgo(3),
+      fournisseur_tva: "IT12345678903", numero: `FT-${an(daysAgo(3))}-118`, date_facture: daysAgo(3),
       categorie: "biens", devise: "EUR", montant_ht: 1800, taux_tva: 0, montant_tva: 0,
       transmission_status: "en_attente", retry_count: 1,
       transmission_error: "La Plateforme Agréée n'accepte pas encore cette déclaration (fenêtre de déclaration). L'achat est conservé et sera retransmis automatiquement.",
     },
     {
       user_id: userId, fournisseur_nom: "Meble Kowalski Sp. z o.o.", fournisseur_pays: "PL",
-      fournisseur_tva: "PL1234567890", numero: "FV/2026/07/00512", date_facture: daysAgo(78),
+      fournisseur_tva: "PL1234567890", numero: `FV/${an(daysAgo(78))}/${daysAgo(78).slice(5, 7)}/00512`, date_facture: daysAgo(78),
       categorie: "biens", devise: "EUR", montant_ht: 3200, taux_tva: 0, montant_tva: 0,
       transmission_status: "action_requise", retry_count: 168,
       transmission_error: "Cette facture est hors du délai de déclaration accepté par la Plateforme Agréée. À régulariser avec votre comptable : un réessai automatique ne la fera pas passer.",
@@ -1210,7 +520,7 @@ async function seedDemoData(userId: string): Promise<string[]> {
       admin,
       cabinetId,
       userId,
-      "Il manque le justificatif de paiement de la facture FAC-2026-006 (Thomas Lefebvre). Peux-tu l'ajouter avant la clôture du trimestre ?",
+      `Il manque le justificatif de paiement de la facture ${jeu.numeroFactureMairie} (Mairie de Saint-Cloud). Peux-tu l'ajouter avant la clôture du trimestre ?`,
     );
   }
 
