@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { RemiseDemos } from "./RemiseDemos";
 import { estAdmin } from "@/lib/admin";
 
 export const metadata: Metadata = { title: "Pilotage" };
@@ -71,6 +72,8 @@ export default async function Pilotage() {
           Candidatures à la bêta →
         </a>
       </div>
+
+      <RemiseDemos />
 
       {error && (
         <p className="text-sm text-red-400 mb-4">Lecture impossible : {error.message}</p>
