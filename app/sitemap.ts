@@ -44,7 +44,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   const pagesProduit: MetadataRoute.Sitemap = [
     { url: SITE, lastModified: maintenant, changeFrequency: "weekly", priority: 1 },
-    { url: `${SITE}/login`, lastModified: maintenant, changeFrequency: "monthly", priority: 0.4 },
+    // Pas de /login ni /signup : ces pages sont en noindex (app/(auth)). Les
+    // lister ici envoyait un signal contradictoire, et Search Console rangeait
+    // /login dans « Détectée, actuellement non indexée » (relevé du 09/12/2026).
   ];
 
   // Les pages légales sont indexables : pour un logiciel qui manipule de la

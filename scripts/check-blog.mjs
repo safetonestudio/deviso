@@ -26,7 +26,7 @@
  * Usage : node scripts/check-blog.mjs
  */
 
-import { readFileSync, globSync } from "node:fs";
+import { readFileSync, readdirSync, globSync } from "node:fs";
 
 let echecs = 0;
 const lire = (p) => readFileSync(p, "utf8");
@@ -266,6 +266,18 @@ exige(
     /REVISION_/.test(sitemap),
   "un `lastmod` qui bouge sur toutes les pages à chaque déploiement est un `lastmod` que Google\n" +
     "     cesse de lire. Les articles doivent porter leur vraie date (misAJourLe)."
+);
+
+// Une page en noindex (le groupe app/(auth)) n'a rien à faire dans le sitemap :
+// /login y figurait, et Google la rangeait en « Détectée, non indexée ».
+const pagesAuth = readdirSync("app/(auth)", { withFileTypes: true })
+  .filter((d) => d.isDirectory())
+  .map((d) => d.name);
+const authAuSitemap = pagesAuth.filter((n) => sitemap.includes(`/${n}\``));
+exige(
+  "aucune page en noindex (connexion, inscription) dans le sitemap",
+  authAuSitemap.length === 0,
+  `ces pages sont en noindex mais listées dans le sitemap : ${authAuSitemap.join(", ")}.`
 );
 
 // ── 5. Totaux affichés : le libellé doit dire la vérité ─────────────────────
