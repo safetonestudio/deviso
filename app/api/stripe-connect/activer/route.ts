@@ -4,6 +4,7 @@ import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
 import { estEspaceDemo } from "@/lib/garde-demo";
 import { lienInscription, ErreurCarte } from "@/lib/paiement-carte";
+import { cleReelle } from "@/lib/paiement-carte-regles";
 
 /**
  * Activer le paiement par carte : crée (une fois) le compte Stripe de l'espace
@@ -21,7 +22,8 @@ async function lien(): Promise<{ url: string } | NextResponse> {
   const workspaceId = await getWorkspaceUserId(user.id);
   const refus = exigerTitulaire(user.id, workspaceId);
   if (refus) return refus;
-  if (await estEspaceDemo(user.id)) {
+  // Clé réelle seulement : avec la clé de test, la démo sert à la traversée.
+  if (cleReelle() && (await estEspaceDemo(user.id))) {
     return NextResponse.json({ error: "DEMO", message: "Le paiement par carte ne s'active pas sur un compte de démonstration." }, { status: 403 });
   }
   try {

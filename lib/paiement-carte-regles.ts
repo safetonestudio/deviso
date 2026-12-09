@@ -22,6 +22,8 @@ export type FactureCarte = {
   invoice_type: string | null;
   total_ttc: number | string | null;
   carte_retiree?: boolean | null;
+  /** Un avoir (non brouillon) annule tout ou partie de cette facture. */
+  avoir_emis?: boolean | null;
 };
 
 /** Vrai si la clé Stripe en service est une clé réelle. */
@@ -42,6 +44,7 @@ export type RaisonSansCarte =
   | "retiree_de_la_facture"
   | "pas_envoyee"
   | "avoir"
+  | "annulee_par_avoir"
   | "montant_nul"
   | "au_dela_du_plafond";
 
@@ -63,6 +66,9 @@ export function carteProposee(
   if (!compte.carte_active) return { ok: false, raison: "carte_desactivee" };
   if (facture.carte_retiree) return { ok: false, raison: "retiree_de_la_facture" };
   if (facture.invoice_type === "avoir") return { ok: false, raison: "avoir" };
+  // Une facture corrigée par un avoir reste « envoyée » : la payer par carte
+  // déclarerait l'encaissement d'une facture annulée (revue du 09/12).
+  if (facture.avoir_emis) return { ok: false, raison: "annulee_par_avoir" };
   if (facture.status !== "sent") return { ok: false, raison: "pas_envoyee" };
   const ttc = Number(facture.total_ttc ?? 0);
   // Stripe refuse moins de 0,50 € en euros.

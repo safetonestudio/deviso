@@ -54,6 +54,19 @@ export interface PaiementCarteExport {
 }
 
 /**
+ * Un versement de Stripe vers la banque (table versements_carte) : montant
+ * EXACT du virement recu, qui peut regrouper des paiements d'autres periodes
+ * ou faits hors Deviso. Exporte dans la periode de son ARRIVEE, pas de la
+ * facture : c'est la ligne du releve bancaire.
+ */
+export interface VersementCarteExport {
+  payout_id: string;
+  montant: number;
+  /** Date d'arrivee en banque (ISO). */
+  arrive_le: string;
+}
+
+/**
  * Un achat, normalise pour l'ecriture (20/11/2026). Deux sources, lues par
  * lib/achats-export.ts : les factures recues par la plateforme agreee
  * (fournisseurs francais) et les achats aupres de fournisseurs etrangers
@@ -326,11 +339,11 @@ export function ecrituresComptables(
   invoices: FactureExport[],
   plan: PlanComptesFec = PLAN_PAR_DEFAUT,
   achats: AchatExport[] = [],
+  versementsCarte: VersementCarteExport[] = [],
 ): EcritureComptable[] {
 
   const ecritures: Ecriture[] = [];
   let nLettrage = 0;
-  const versements = new Map<string, { date: string; net: number }>();
 
   invoices.forEach((inv, i) => {
     const date = fecDate(inv.issue_date);
@@ -427,25 +440,24 @@ export function ecrituresComptables(
             ordre: i * 2 + 1,
           });
         }
-        if (carte.payout_id && carte.verse_le) {
-          const v = versements.get(carte.payout_id) ?? { date: fecDate(carte.verse_le), net: 0 };
-          v.net = arrondi2(v.net + arrondi2(carte.net ?? ttc - frais));
-          versements.set(carte.payout_id, v);
-        }
       }
     }
   });
 
   // Versements de Stripe en banque : UNE ecriture par versement, au montant
-  // exact du virement recu, pour que la ligne de banque se retrouve telle
-  // quelle sur le releve. Le compte d'attente retombe a zero.
+  // EXACT du virement recu et a sa date d'arrivee (revue du 09/12 : la somme
+  // des paiements de l'export ne fait pas le virement quand il regroupe des
+  // paiements d'une autre periode, des remboursements ou des ventes hors
+  // Deviso). La ligne de banque se retrouve telle quelle sur le releve.
   let k = 0;
-  for (const [payout, v] of versements) {
+  for (const v of versementsCarte) {
+    const montant = arrondi2(v.montant);
+    if (montant <= 0) continue;
     ecritures.push({
-      journal: plan.journalBanque, journalLib: "Banque", date: v.date, ref: payout.slice(-12), lib: "Versement Stripe", nature: "reglement",
+      journal: plan.journalBanque, journalLib: "Banque", date: fecDate(v.arrive_le), ref: v.payout_id.slice(-12), lib: "Versement Stripe", nature: "reglement",
       lignes: [
-        { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", debit: v.net, credit: 0 },
-        { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", debit: 0, credit: v.net },
+        { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", debit: montant, credit: 0 },
+        { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", debit: 0, credit: montant },
       ],
       ordre: invoices.length * 2 + k++,
     });
@@ -597,7 +609,7 @@ export function ecrituresComptables(
  * Contenu du FEC (separateur tabulation, fin de ligne CRLF), conforme a
  * l'article A47 A-1 du LPF : voir ecrituresComptables pour le detail.
  */
-export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLAN_PAR_DEFAUT, achats: AchatExport[] = []): string {
+export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLAN_PAR_DEFAUT, achats: AchatExport[] = [], versementsCarte: VersementCarteExport[] = []): string {
   const COLS = [
     "JournalCode", "JournalLib", "EcritureNum", "EcritureDate",
     "CompteNum", "CompteLib", "CompAuxNum", "CompAuxLib",
@@ -606,7 +618,7 @@ export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLA
     "Montantdevise", "Idevise",
   ];
   const rows: string[][] = [COLS];
-  for (const e of ecrituresComptables(invoices, plan, achats)) {
+  for (const e of ecrituresComptables(invoices, plan, achats, versementsCarte)) {
     for (const l of e.lignes) {
       rows.push([
         e.journal, e.journalLib, e.num, e.date,

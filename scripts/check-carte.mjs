@@ -65,6 +65,9 @@ export function controler(sources) {
     if (!/payer:\s*"account"/.test(a)) erreurs.push("compte connecté : fees.payer doit valoir \"account\" (Stripe facture l'utilisateur, pas Deviso)");
     if (!/payments:\s*"stripe"/.test(a)) erreurs.push("compte connecté : losses.payments doit valoir \"stripe\" (Deviso ne porte pas les pertes)");
   }
+  // Démonstration : refusée avec la clé réelle à la création du compte ET de la session.
+  const gardesDemo = (lib.match(/estEspaceDemo\(/g) ?? []).length;
+  if (gardesDemo < 2) erreurs.push("lib/paiement-carte.ts : la démonstration doit être refusée (clé réelle) à l'activation et au paiement");
   const wh = sources["app/api/webhooks/stripe-connect/route.ts"] ?? "";
   if (!/STRIPE_CONNECT_WEBHOOK_SECRET/.test(wh) || /STRIPE_WEBHOOK_SECRET\b/.test(sansCommentaires(wh))) {
     erreurs.push("webhook des comptes connectés : secret propre STRIPE_CONNECT_WEBHOOK_SECRET attendu");
@@ -85,6 +88,7 @@ if (isMain) {
     ["commission ajoutée", { ...sources, "lib/x.ts": "await stripe.paymentIntents.create({ amount: 1, application_fee_amount: 5 });" }],
     ["paiement par la plateforme", { ...sources, "lib/x.ts": "await stripe.checkout.sessions.create({ payment_intent_data: { transfer_data: { destination: a } } });" }],
     ["session sans compte connecté", { ...sources, "lib/paiement-carte.ts": lib.replace(/\{ stripeAccount: compte!\.stripe_account_id \}/, "{}") }],
+    ["démonstration plus refusée", { ...sources, "lib/paiement-carte.ts": lib.replaceAll("(await estEspaceDemo(", "(await Promise.resolve(") }],
     ["pertes portées par Deviso", { ...sources, "lib/paiement-carte.ts": lib.replace('payments: "stripe"', 'payments: "application"') }],
   ];
   let contre = 0;

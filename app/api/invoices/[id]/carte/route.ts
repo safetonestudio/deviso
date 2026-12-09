@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
-import { compteDeLEspace, lienCarte } from "@/lib/paiement-carte";
+import { avoirEmisSur, compteDeLEspace, lienCarte } from "@/lib/paiement-carte";
 import { carteProposee } from "@/lib/paiement-carte-regles";
 
 type Params = { params: Promise<{ id: string }> };
@@ -37,7 +37,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
       .eq("invoice_id", id)
       .order("paye_le", { ascending: true }),
   ]);
-  const proposee = carteProposee(facture, compte);
+  const proposee = carteProposee({ ...facture, avoir_emis: compte ? await avoirEmisSur(id) : false }, compte);
   return NextResponse.json({
     compte_actif: Boolean(compte?.charges_enabled),
     carte_retiree: Boolean(facture.carte_retiree),

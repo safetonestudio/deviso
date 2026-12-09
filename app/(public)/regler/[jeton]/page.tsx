@@ -42,7 +42,7 @@ export default async function ReglerPage({ params, searchParams }: Props) {
   let retourEnAttente = false;
   if (session && /^cs_[A-Za-z0-9_]+$/.test(session) && compte) {
     try {
-      const r = await constaterSession(session, compte.stripe_account_id);
+      const r = await constaterSession(session, compte.stripe_account_id, invoiceId);
       if (!r.ok && r.raison === "non_payee") retourEnAttente = true;
     } catch (e) {
       console.error("[regler] constat au retour", e);

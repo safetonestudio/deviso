@@ -32,14 +32,42 @@ export type LigneCompte = CompteCarte & {
   details_submitted: boolean;
 };
 
+const COLONNES_COMPTE = "user_id, stripe_account_id, livemode, charges_enabled, payouts_enabled, details_submitted, carte_active, carte_plafond";
+
+/** Le compte connecté de l'espace dans le monde de la clé en service (test ou réel). */
 export async function compteDeLEspace(workspaceId: string): Promise<LigneCompte | null> {
   const { data, error } = await admin()
     .from("stripe_comptes_connectes")
-    .select("user_id, stripe_account_id, livemode, charges_enabled, payouts_enabled, details_submitted, carte_active, carte_plafond")
+    .select(COLONNES_COMPTE)
     .eq("user_id", workspaceId)
+    .eq("livemode", cleReelle())
     .maybeSingle();
   if (error) throw new Error(`Lecture du compte Stripe connecté : ${error.message}`);
   return (data as LigneCompte | null) ?? null;
+}
+
+/** Le compte connecté qui porte cet identifiant Stripe, quel que soit le monde. */
+async function compteParIdentifiant(stripeAccountId: string): Promise<LigneCompte | null> {
+  const { data, error } = await admin()
+    .from("stripe_comptes_connectes")
+    .select(COLONNES_COMPTE)
+    .eq("stripe_account_id", stripeAccountId)
+    .maybeSingle();
+  if (error) throw new Error(`Lecture du compte Stripe connecté : ${error.message}`);
+  return (data as LigneCompte | null) ?? null;
+}
+
+/** Vrai si un avoir émis (non brouillon) corrige cette facture. */
+export async function avoirEmisSur(invoiceId: string): Promise<boolean> {
+  const { data, error } = await admin()
+    .from("invoices")
+    .select("id")
+    .eq("linked_invoice_id", invoiceId)
+    .eq("invoice_type", "avoir")
+    .neq("status", "draft")
+    .limit(1);
+  if (error) throw new Error(`Lecture des avoirs : ${error.message}`);
+  return (data ?? []).length > 0;
 }
 
 /** Lien public « Payer par carte » d'une facture (domaine racine). */
@@ -58,7 +86,9 @@ export async function lienCarteSiProposee(
 ): Promise<string | null> {
   try {
     const compte = await compteDeLEspace(workspaceId);
-    return carteProposee(facture, compte).ok ? lienCarte(facture.id) : null;
+    if (!compte) return null;
+    const avoir_emis = await avoirEmisSur(facture.id);
+    return carteProposee({ ...facture, avoir_emis }, compte).ok ? lienCarte(facture.id) : null;
   } catch (e) {
     console.error("[paiement-carte] lien du courriel :", e);
     return null;
@@ -75,13 +105,13 @@ export async function lienCarteSiProposee(
  * a le tableau de bord Stripe complet.
  */
 export async function lienInscription(workspaceId: string, email: string | null): Promise<string> {
-  if (await estEspaceDemo(workspaceId)) throw new ErreurCarte("DEMO", "Le paiement par carte ne s'active pas sur un compte de démonstration.");
+  // Démonstration : refusée avec la clé RÉELLE (aucun objet chez Stripe en
+  // production). Avec la clé de test, les objets créés sont des objets de test,
+  // c'est ainsi que la traversée titulaire / membre se rejoue (carte-traversee).
+  if (cleReelle() && (await estEspaceDemo(workspaceId))) throw new ErreurCarte("DEMO", "Le paiement par carte ne s'active pas sur un compte de démonstration.");
+  // Un compte par monde (test / réel) : celui de l'autre monde n'est jamais
+  // touché, ses paiements restent rattachés.
   let compte = await compteDeLEspace(workspaceId);
-  if (compte && compte.livemode !== cleReelle()) {
-    // Compte de l'autre monde (test/réel) : on n'y touche pas, on en crée un.
-    await admin().from("stripe_comptes_connectes").delete().eq("user_id", workspaceId);
-    compte = null;
-  }
   if (!compte) {
     const cree = await stripe.accounts.create(
       {
@@ -145,7 +175,7 @@ export class ErreurCarte extends Error {
 type FacturePayable = {
   id: string; user_id: string; invoice_number: string | null; status: string; invoice_type: string | null;
   total_ttc: number | string | null; carte_retiree: boolean | null; client_email: string | null;
-  seller_company: string | null; seller_name: string | null;
+  seller_company: string | null; seller_name: string | null; avoir_emis: boolean;
 };
 
 export async function facturePourPaiement(invoiceId: string): Promise<FacturePayable | null> {
@@ -154,7 +184,8 @@ export async function facturePourPaiement(invoiceId: string): Promise<FacturePay
     .select("id, user_id, invoice_number, status, invoice_type, total_ttc, carte_retiree, client_email, seller_company, seller_name")
     .eq("id", invoiceId)
     .maybeSingle();
-  return (data as FacturePayable | null) ?? null;
+  if (!data) return null;
+  return { ...(data as Omit<FacturePayable, "avoir_emis">), avoir_emis: await avoirEmisSur(invoiceId) };
 }
 
 /**
@@ -165,7 +196,7 @@ export async function facturePourPaiement(invoiceId: string): Promise<FacturePay
 export async function creerSessionCarte(invoiceId: string): Promise<string> {
   const facture = await facturePourPaiement(invoiceId);
   if (!facture) throw new ErreurCarte("INTROUVABLE", "Facture introuvable.");
-  if (await estEspaceDemo(facture.user_id)) throw new ErreurCarte("DEMO", "Paiement indisponible sur une démonstration.");
+  if (cleReelle() && (await estEspaceDemo(facture.user_id))) throw new ErreurCarte("DEMO", "Paiement indisponible sur une démonstration.");
   const compte = await compteDeLEspace(facture.user_id);
   const proposee = carteProposee(facture, compte);
   if (!proposee.ok) {
@@ -196,6 +227,9 @@ export async function creerSessionCarte(invoiceId: string): Promise<string> {
         description: `Facture ${numero}`.trim(),
         metadata: { deviso_facture: facture.id, deviso_espace: facture.user_id },
       },
+      // 31 minutes (Stripe exige au moins 30) : une page de paiement laissée
+      // ouverte ne reste pas payable une journée après un retrait de la carte.
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
       success_url: `${base}/regler/${jeton}?session={CHECKOUT_SESSION_ID}`,
       cancel_url: `${base}/regler/${jeton}`,
       locale: "fr",
@@ -221,8 +255,11 @@ export type ResultatConstat =
  * idempotente (session unique en base, facture marquée seulement si elle est
  * encore « envoyée »). Tout est relu chez Stripe : on ne croit jamais un
  * paramètre d'URL ni un corps de requête sur le fait qu'un paiement a eu lieu.
+ *
+ * `factureAttendue` : la page publique ne constate que la session de SA
+ * facture (un identifiant de session quelconque passé dans l'URL n'agit pas).
  */
-export async function constaterSession(sessionId: string, stripeAccountId: string): Promise<ResultatConstat> {
+export async function constaterSession(sessionId: string, stripeAccountId: string, factureAttendue?: string): Promise<ResultatConstat> {
   const session = await stripe.checkout.sessions.retrieve(
     sessionId,
     { expand: ["payment_intent.latest_charge.balance_transaction"] },
@@ -232,15 +269,23 @@ export async function constaterSession(sessionId: string, stripeAccountId: strin
     return { ok: false, raison: "non_payee" };
   }
   const invoiceId = session.metadata?.deviso_facture;
-  if (!invoiceId) return { ok: false, raison: "sans_facture" };
+  if (factureAttendue && invoiceId !== factureAttendue) return { ok: false, raison: "autre_facture" };
+  // Un paiement reçu qu'on ne sait pas rattacher ne disparaît pas en silence :
+  // il est journalisé (Sentry), l'argent est de toute façon chez l'utilisateur.
+  const nonRattache = (raison: string): ResultatConstat => {
+    console.error(`[paiement-carte] PAIEMENT NON RATTACHÉ (${raison}) : session ${session.id}, compte ${stripeAccountId}, facture ${invoiceId ?? "?"}`);
+    return { ok: false, raison };
+  };
+  if (!invoiceId) return nonRattache("sans_facture");
 
   const db = admin();
   const facture = await facturePourPaiement(invoiceId);
-  if (!facture) return { ok: false, raison: "facture_introuvable" };
-  // Le compte qui a encaissé doit être celui de l'espace de la facture : une
-  // session d'un autre compte ne marque jamais la facture d'un tiers.
-  const compte = await compteDeLEspace(facture.user_id);
-  if (!compte || compte.stripe_account_id !== stripeAccountId) return { ok: false, raison: "compte_etranger" };
+  if (!facture) return nonRattache("facture_introuvable");
+  // Le compte qui a encaissé doit appartenir à l'espace de la facture (quel
+  // que soit le monde, test ou réel) : une session d'un autre compte ne marque
+  // jamais la facture d'un tiers.
+  const compte = await compteParIdentifiant(stripeAccountId);
+  if (!compte || compte.user_id !== facture.user_id) return nonRattache("compte_etranger");
 
   const pi = session.payment_intent as Stripe.PaymentIntent | null;
   const charge = (pi?.latest_charge ?? null) as Stripe.Charge | null;
@@ -265,15 +310,20 @@ export async function constaterSession(sessionId: string, stripeAccountId: strin
   });
   const deja = Boolean(errIns && errIns.code === "23505");
   if (errIns && !deja) throw new Error(`Enregistrement du paiement par carte : ${errIns.message}`);
+  const res = { ok: true as const, deja, factureMarquee: false, doublePaiement: false };
+  if (deja) return res;
 
   // Montant payé ≠ montant de la facture : on n'écrit pas « payée » à la place
   // de l'utilisateur. Le paiement est enregistré, il est prévenu.
-  const montantJuste = enCentimes(montant) === enCentimes(facture.total_ttc);
-  let factureMarquee = false;
-  let doublePaiement = false;
-  if (!montantJuste) {
-    if (!deja) await notifier(facture, "Paiement par carte à vérifier", `Un paiement par carte de ${montant.toFixed(2)} € a été reçu pour la facture ${facture.invoice_number}, dont le montant diffère. Vérifiez-la avant de la marquer payée.`);
-    return { ok: true, deja, factureMarquee, doublePaiement };
+  if (enCentimes(montant) !== enCentimes(facture.total_ttc)) {
+    await notifier(facture, "Paiement par carte à vérifier", `Un paiement par carte de ${montant.toFixed(2)} € a été reçu pour la facture ${facture.invoice_number}, dont le montant diffère. Vérifiez-la avant de la marquer payée.`);
+    return res;
+  }
+  // Payée alors qu'un avoir l'annule (session ouverte avant l'avoir) : on ne
+  // déclare pas l'encaissement d'une facture annulée.
+  if (facture.avoir_emis) {
+    await notifier(facture, "Paiement par carte à rembourser", `Le client a payé par carte (${montant.toFixed(2)} €) la facture ${facture.invoice_number}, déjà corrigée par un avoir. Remboursez-le depuis votre tableau de bord Stripe.`);
+    return res;
   }
 
   if (facture.status === "sent") {
@@ -285,21 +335,22 @@ export async function constaterSession(sessionId: string, stripeAccountId: strin
       .eq("status", "sent")
       .select("id");
     if (error) throw new Error(`Facture payée par carte : ${error.message}`);
-    factureMarquee = (maj ?? []).length > 0;
-    if (factureMarquee) {
+    res.factureMarquee = (maj ?? []).length > 0;
+    if (res.factureMarquee) {
       // Même obligation que le bouton « Marquer comme payée » : l'encaissement
       // part à la Plateforme Agréée, daté du jour du paiement. Best-effort, le
       // rattrapage de lib/superpdp-sync.ts reprend un échec.
       const r = await envoyerEncaissementPdp(facture.user_id, facture.id, paidAt);
       if (!r.ok && r.raison !== "non_transmise") console.error(`[paiement-carte] encaissement PDP ${facture.id} : ${r.raison}`);
       await notifier(facture, "Facture payée par carte", `La facture ${facture.invoice_number} a été payée par carte (${montant.toFixed(2)} €).`);
+      return res;
     }
-  } else if (!deja && facture.status === "paid") {
-    // Déjà réglée par un autre moyen : le client a payé deux fois.
-    doublePaiement = true;
-    await notifier(facture, "Double paiement à rembourser", `La facture ${facture.invoice_number} était déjà marquée payée, et le client vient de la payer par carte (${montant.toFixed(2)} €). Remboursez le doublon depuis votre tableau de bord Stripe.`);
   }
-  return { ok: true, deja, factureMarquee, doublePaiement };
+  // Déjà payée (par un autre moyen, ou par une autre session au même instant :
+  // deux onglets) : le client a payé deux fois.
+  res.doublePaiement = true;
+  await notifier(facture, "Double paiement à rembourser", `La facture ${facture.invoice_number} était déjà réglée, et le client vient de la payer par carte (${montant.toFixed(2)} €). Remboursez le doublon depuis votre tableau de bord Stripe.`);
+  return res;
 }
 
 async function notifier(facture: { id: string; user_id: string }, title: string, body: string): Promise<void> {
@@ -311,23 +362,43 @@ async function notifier(facture: { id: string; user_id: string }, title: string,
 // ── Suites : remboursement, litige, versement ───────────────────────────────
 
 /**
+ * Un événement sur une charge que Deviso n'a pas encore enregistrée : si elle
+ * vient d'une facture Deviso (le constat n'est pas encore passé), on lève pour
+ * que Stripe renvoie l'événement plus tard ; sinon (vente faite hors Deviso sur
+ * le même compte) on l'ignore.
+ */
+async function chargeDeviso(charge: Stripe.Charge | string, stripeAccountId: string): Promise<boolean> {
+  const c = typeof charge === "string"
+    ? await stripe.charges.retrieve(charge, { expand: ["payment_intent"] }, { stripeAccount: stripeAccountId })
+    : charge;
+  const pi = c.payment_intent;
+  const piObj = typeof pi === "string"
+    ? await stripe.paymentIntents.retrieve(pi, {}, { stripeAccount: stripeAccountId })
+    : pi;
+  return Boolean(piObj?.metadata?.deviso_facture);
+}
+
+/**
  * Remboursement fait par l'utilisateur dans Stripe. Deviso NE défait PAS la
  * facture : une facture payée ne s'annule que par un avoir, et l'encaissement
  * déclaré à la Plateforme Agréée ne se reprend pas. On constate et on prévient.
  */
-export async function constaterRemboursement(charge: Stripe.Charge): Promise<void> {
+export async function constaterRemboursement(charge: Stripe.Charge, stripeAccountId: string): Promise<void> {
   const db = admin();
   const { data: p } = await db.from("paiements_carte")
     .update({ rembourse_montant: charge.amount_refunded / 100, rembourse_le: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq("charge_id", charge.id)
     .select("invoice_id, user_id")
     .maybeSingle();
-  if (!p) return;
+  if (!p) {
+    if (await chargeDeviso(charge, stripeAccountId)) throw new Error(`Remboursement reçu avant le constat du paiement (${charge.id}) : à rejouer`);
+    return;
+  }
   const f = await facturePourPaiement(p.invoice_id);
   if (f) await notifier(f, "Paiement par carte remboursé", `Le paiement par carte de la facture ${f.invoice_number} a été remboursé (${(charge.amount_refunded / 100).toFixed(2)} €). Pour annuler la facture, établissez un avoir.`);
 }
 
-export async function constaterLitige(dispute: Stripe.Dispute): Promise<void> {
+export async function constaterLitige(dispute: Stripe.Dispute, stripeAccountId: string): Promise<void> {
   const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id;
   if (!chargeId) return;
   const { data: p } = await admin().from("paiements_carte")
@@ -335,33 +406,59 @@ export async function constaterLitige(dispute: Stripe.Dispute): Promise<void> {
     .eq("charge_id", chargeId)
     .select("invoice_id, user_id")
     .maybeSingle();
-  if (!p) return;
+  if (!p) {
+    if (await chargeDeviso(chargeId, stripeAccountId)) throw new Error(`Contestation reçue avant le constat du paiement (${chargeId}) : à rejouer`);
+    return;
+  }
   const f = await facturePourPaiement(p.invoice_id);
   if (f) await notifier(f, "Paiement par carte contesté", `Le client conteste le paiement par carte de la facture ${f.invoice_number}. Répondez à la contestation depuis votre tableau de bord Stripe.`);
 }
 
 /**
- * Versement de Stripe vers la banque de l'utilisateur : chaque paiement qu'il
- * contient reçoit sa date de versement (troisième écriture comptable, compte
- * d'attente → banque).
+ * Versement de Stripe vers la banque de l'utilisateur. Enregistré à son
+ * montant EXACT (versements_carte), qui est l'écriture de banque de l'export ;
+ * chaque paiement Deviso qu'il contient reçoit sa date de versement, et ses
+ * frais / net définitifs (relus ici : au constat, Stripe ne les avait pas
+ * toujours calculés). Un versement échoué (`payout.failed`, y compris après un
+ * « paid ») est retiré.
  */
 export async function constaterVersement(payout: Stripe.Payout, stripeAccountId: string): Promise<number> {
+  const db = admin();
+  const compte = await compteParIdentifiant(stripeAccountId);
+  if (!compte) return 0;
+  if (payout.status === "failed" || payout.status === "canceled") {
+    await db.from("versements_carte").update({ statut: "failed", updated_at: new Date().toISOString() }).eq("payout_id", payout.id);
+    await db.from("paiements_carte").update({ payout_id: null, verse_le: null, updated_at: new Date().toISOString() }).eq("payout_id", payout.id);
+    return 0;
+  }
   if (payout.status !== "paid") return 0;
-  const charges: string[] = [];
+  const arrive = new Date((payout.arrival_date ?? payout.created) * 1000).toISOString();
+  const { error } = await db.from("versements_carte").upsert({
+    payout_id: payout.id,
+    user_id: compte.user_id,
+    stripe_account_id: stripeAccountId,
+    livemode: Boolean(payout.livemode),
+    montant: payout.amount / 100,
+    arrive_le: arrive,
+    statut: "paid",
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(`Enregistrement du versement : ${error.message}`);
+
+  let n = 0;
   for await (const bt of stripe.balanceTransactions.list(
     { payout: payout.id, limit: 100, expand: ["data.source"] },
     { stripeAccount: stripeAccountId },
   )) {
-    const src = bt.source as { id?: string; object?: string } | string | null;
+    const src = bt.source as { id?: string } | string | null;
     const id = typeof src === "string" ? src : src?.id;
-    if (id && id.startsWith("ch_")) charges.push(id);
-    else if (id && id.startsWith("py_")) charges.push(id);
+    if (!id || !(id.startsWith("ch_") || id.startsWith("py_"))) continue;
+    const { data } = await db.from("paiements_carte")
+      .update({ payout_id: payout.id, verse_le: arrive, frais: bt.fee / 100, net: bt.net / 100, updated_at: new Date().toISOString() })
+      .eq("stripe_account_id", stripeAccountId)
+      .eq("charge_id", id)
+      .select("id");
+    n += (data ?? []).length;
   }
-  if (charges.length === 0) return 0;
-  const { data } = await admin().from("paiements_carte")
-    .update({ payout_id: payout.id, verse_le: new Date((payout.arrival_date ?? payout.created) * 1000).toISOString(), updated_at: new Date().toISOString() })
-    .eq("stripe_account_id", stripeAccountId)
-    .in("charge_id", charges)
-    .select("id");
-  return (data ?? []).length;
+  return n;
 }

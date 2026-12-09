@@ -33,6 +33,7 @@ import { verifier, bilan } from "./lib.mjs";
   verifier("brouillon : non", (ok({ status: "draft" }, {}) as { raison?: string }).raison === "pas_envoyee");
   verifier("déjà payée : non", (ok({ status: "paid" }, {}) as { raison?: string }).raison === "pas_envoyee");
   verifier("avoir : non", (ok({ invoice_type: "avoir" }, {}) as { raison?: string }).raison === "avoir");
+  verifier("facture corrigée par un avoir émis : non", (ok({ avoir_emis: true }, {}) as { raison?: string }).raison === "annulee_par_avoir");
   verifier("moins de 0,50 € : non", (ok({ total_ttc: 0.49 }, {}) as { raison?: string }).raison === "montant_nul");
   verifier("au-delà du plafond : non", (ok({ total_ttc: 1200.01 }, { carte_plafond: "1200" }) as { raison?: string }).raison === "au_dela_du_plafond");
   verifier("égal au plafond : oui", ok({ total_ttc: 1200 }, { carte_plafond: 1200 }).ok === true);
@@ -71,7 +72,14 @@ import { verifier, bilan } from "./lib.mjs";
     // Payée par virement : banque directement, rien ne change.
     { ...base, id: "d", invoice_number: "F-4", issue_date: "2026-03-04", status: "paid", paid_at: "2026-03-13", payment_mode: "virement" },
   ];
-  const ec = ecrituresComptables(factures as never, PLAN_PAR_DEFAUT);
+  // Les versements viennent de versements_carte (montant EXACT du virement,
+  // période de son arrivée), pas de la somme des paiements exportés : po_1
+  // regroupe F-1 et F-2 ; po_2, d'un paiement d'une autre période, ne doit
+  // pas être reconstruit à partir des factures.
+  const versements = [{ payout_id: "po_1", montant: 2363.5, arrive_le: "2026-03-17T00:00:00Z" }];
+  const ec = ecrituresComptables(factures as never, PLAN_PAR_DEFAUT, [], versements);
+  const ecSans = ecrituresComptables(factures as never, PLAN_PAR_DEFAUT);
+  verifier("sans versement enregistré, aucun versement inventé depuis les factures", !ecSans.some((e) => e.lib === "Versement Stripe"));
   const P = PLAN_PAR_DEFAUT;
   const solde = (compte: string) => Math.round(ec.flatMap((e) => e.lignes).filter((l) => l.compte === compte).reduce((s, l) => s + l.debit - l.credit, 0) * 100) / 100;
   verifier("chaque écriture équilibrée", ec.every((e) => Math.abs(e.lignes.reduce((s, l) => s + l.debit - l.credit, 0)) < 0.005));

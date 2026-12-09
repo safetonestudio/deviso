@@ -38,12 +38,14 @@ export async function POST(req: NextRequest) {
         break;
       }
       case "charge.refunded":
-        await constaterRemboursement(event.data.object as Stripe.Charge);
+        await constaterRemboursement(event.data.object as Stripe.Charge, compte);
         break;
       case "charge.dispute.created":
-        await constaterLitige(event.data.object as Stripe.Dispute);
+        await constaterLitige(event.data.object as Stripe.Dispute, compte);
         break;
       case "payout.paid":
+      case "payout.failed":
+      case "payout.canceled":
         await constaterVersement(event.data.object as Stripe.Payout, compte);
         break;
       case "account.updated":

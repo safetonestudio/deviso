@@ -1,5 +1,26 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { PaiementCarteExport } from "@/lib/exports-comptables";
+import type { PaiementCarteExport, VersementCarteExport } from "@/lib/exports-comptables";
+
+/**
+ * Versements Stripe arrivés en banque pendant l'année (paid seulement : un
+ * versement échoué n'est jamais arrivé), au montant exact du virement.
+ */
+export async function versementsCarteDeLAnnee(
+  db: Pick<SupabaseClient, "from">,
+  workspaceId: string,
+  annee: string,
+): Promise<VersementCarteExport[]> {
+  const { data, error } = await db
+    .from("versements_carte")
+    .select("payout_id, montant, arrive_le")
+    .eq("user_id", workspaceId)
+    .eq("statut", "paid")
+    .gte("arrive_le", `${annee}-01-01T00:00:00+01:00`)
+    .lt("arrive_le", `${Number(annee) + 1}-01-01T00:00:00+01:00`)
+    .order("arrive_le", { ascending: true });
+  if (error) throw new Error(`Lecture des versements Stripe : ${error.message}`);
+  return (data ?? []).map((v) => ({ payout_id: v.payout_id, montant: Number(v.montant), arrive_le: v.arrive_le }));
+}
 
 /**
  * Joint à chaque facture exportée (FEC, Quadra, archive) son paiement par

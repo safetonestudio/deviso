@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { joindrePaiementsCarte } from "@/lib/paiement-carte-export";
+import { joindrePaiementsCarte, versementsCarteDeLAnnee } from "@/lib/paiement-carte-export";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dossiersDuCabinet } from "@/lib/cabinet-acces";
@@ -92,6 +92,7 @@ async function exporter(req: NextRequest) {
     // Page par page, comme les achats : au-delà de 1 000 lignes PostgREST
     // tronque sans prévenir, et le FEC resterait équilibré, donc muet.
     let invoices: Invoice[];
+    let versementsCarte: Awaited<ReturnType<typeof versementsCarteDeLAnnee>> = [];
     try {
       invoices = await toutLire<Invoice>((de, a) => {
         let q = admin
@@ -105,6 +106,7 @@ async function exporter(req: NextRequest) {
       });
       // Paiements par carte : compte d'attente, frais, versement.
       invoices = await joindrePaiementsCarte(admin, invoices);
+      if (ecritures) versementsCarte = await versementsCarteDeLAnnee(admin, ownerId, year);
     } catch (e) {
       return NextResponse.json({ error: (e as Error).message }, { status: 500 });
     }
@@ -131,9 +133,9 @@ async function exporter(req: NextRequest) {
     if (!avecPdf) {
       fichiers.push(
         format === "fec"
-          ? { nom: nomFichierFec(p?.siret, year, base), contenu: genererFec(invoices ?? [], plan, achats) }
+          ? { nom: nomFichierFec(p?.siret, year, base), contenu: genererFec(invoices ?? [], plan, achats, versementsCarte) }
           : format === "quadra"
-            ? { nom: `Quadra_${year}_${base}.txt`, contenu: genererQuadra(invoices ?? [], { plan }, achats) }
+            ? { nom: `Quadra_${year}_${base}.txt`, contenu: genererQuadra(invoices ?? [], { plan }, achats, versementsCarte) }
             : { nom: `Factures_${year}_${base}.csv`, contenu: genererCsvFactures(invoices ?? []) },
       );
       continue;
@@ -154,8 +156,8 @@ async function exporter(req: NextRequest) {
     const nomsQuadra = new Map(numerotees.map((inv, k) => [inv.invoice_number as string, nomPieceQuadra(k)]));
     fichiers.push(
       format === "quadra"
-        ? { nom: `${base}/Quadra_${year}_${base}.txt`, contenu: genererQuadra(invoices ?? [], { plan, pieces: nomsQuadra }, achats) }
-        : { nom: `${base}/${nomFichierFec(p?.siret, year, base)}`, contenu: genererFec(invoices ?? [], plan, achats) },
+        ? { nom: `${base}/Quadra_${year}_${base}.txt`, contenu: genererQuadra(invoices ?? [], { plan, pieces: nomsQuadra }, achats, versementsCarte) }
+        : { nom: `${base}/${nomFichierFec(p?.siret, year, base)}`, contenu: genererFec(invoices ?? [], plan, achats, versementsCarte) },
     );
     const paymentInfo = p
       ? {

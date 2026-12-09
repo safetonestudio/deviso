@@ -1,4 +1,4 @@
-import { ecrituresComptables, type AchatExport, type FactureExport, type LigneEcriture } from "./exports-comptables";
+import { ecrituresComptables, type AchatExport, type FactureExport, type LigneEcriture, type VersementCarteExport } from "./exports-comptables";
 import { PLAN_PAR_DEFAUT, type PlanComptesFec } from "./plan-comptes-fec";
 
 /**
@@ -80,9 +80,9 @@ export type OptionsQuadra = {
   pieces?: Map<string, string>;
 };
 
-export function genererQuadra(invoices: FactureExport[], options: OptionsQuadra = {}, achats: AchatExport[] = []): string {
+export function genererQuadra(invoices: FactureExport[], options: OptionsQuadra = {}, achats: AchatExport[] = [], versementsCarte: VersementCarteExport[] = []): string {
   const plan = options.plan ?? PLAN_PAR_DEFAUT;
-  const ecritures = ecrituresComptables(invoices, plan, achats);
+  const ecritures = ecrituresComptables(invoices, plan, achats, versementsCarte);
   const sortie: string[] = [];
 
   // Enregistrements C : un par client (type C, collectif 411) et par

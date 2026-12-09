@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { joindrePaiementsCarte } from "@/lib/paiement-carte-export";
+import { joindrePaiementsCarte, versementsCarteDeLAnnee } from "@/lib/paiement-carte-export";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
@@ -32,6 +32,7 @@ export async function GET(req: NextRequest) {
   // Page par page : au-delà de 1 000 lignes, PostgREST tronque sans prévenir,
   // et un FEC privé de ses dernières ventes reste équilibré, donc muet.
   let invoices;
+  let versementsCarte;
   try {
     invoices = await toutLire((de, a) =>
       supabase
@@ -47,6 +48,7 @@ export async function GET(req: NextRequest) {
     );
     // Paiements par carte : compte d'attente, frais, versement.
     invoices = await joindrePaiementsCarte(supabase, invoices);
+    versementsCarte = await versementsCarteDeLAnnee(supabase, workspaceId, year);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
@@ -66,7 +68,7 @@ export async function GET(req: NextRequest) {
   }
   let content: string;
   try {
-    content = genererFec(invoices ?? [], undefined, lus.achats);
+    content = genererFec(invoices ?? [], undefined, lus.achats, versementsCarte);
   } catch (e) {
     if (e instanceof EcritureDesequilibree) return NextResponse.json({ error: e.message }, { status: 422 });
     throw e;
