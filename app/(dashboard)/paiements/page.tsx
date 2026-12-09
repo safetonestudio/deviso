@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Wallet, Link2, Building2, CheckCircle2, AlertTriangle, ExternalLink, Landmark, Minus, Sparkles, Lightbulb, type LucideIcon } from "lucide-react";
 import { GuidedTourBanner } from "@/components/GuidedTourBanner";
+import { PaiementCarte } from "@/components/PaiementCarte";
 import type { Profile } from "@/types";
 
 // ── Providers supportés ────────────────────────────────────────────────────────
@@ -204,6 +205,9 @@ export default function PaiementsPage() {
           <strong>Important :</strong> les paiements de tes clients t'arrivent <strong>directement</strong>, Deviso n'intervient à aucun moment dans la transaction et ne perçoit aucune commission.
         </p>
       </div>
+
+      {/* Paiement par carte (Stripe Connect, compte de l'utilisateur) */}
+      <PaiementCarte />
 
       {/* Méthode */}
       <section className="carte p-5 mb-5">

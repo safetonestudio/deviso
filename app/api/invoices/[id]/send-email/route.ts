@@ -12,6 +12,7 @@ import { exigerActe } from "@/lib/droits";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { euros } from "@/lib/format";
 import { codePaiementFacture } from "@/lib/reference-paiement";
+import { lienCarteSiProposee } from "@/lib/paiement-carte";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -122,6 +123,14 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   // Lien de paiement : priorité au lien du profil, fallback sur l'ancien lien Stripe de la facture
   const paymentLinkForEmail = (paymentMethod === "link" || paymentMethod === "both") ? profilePaymentLink : null;
+  // Paiement par carte (Stripe Connect, compte de l'utilisateur) : s'il est
+  // proposé pour cette facture, son bouton remplace le lien externe, qui ne
+  // dit pas à Deviso que le client a payé. La facture est encore brouillon au
+  // moment de l'envoi : on la juge telle qu'elle sera, envoyée.
+  const lienCarte = estAvoir ? null : await lienCarteSiProposee(workspaceId, {
+    ...invoice,
+    status: invoice.status === "draft" ? "sent" : invoice.status,
+  });
   const showBankInEmail = (paymentMethod === "bank" || paymentMethod === "both") && profileData?.bank_iban;
 
   // Code de paiement à recopier dans le motif du virement (aucun pour un avoir).
@@ -161,7 +170,15 @@ export async function POST(req: NextRequest, { params }: Params) {
               </tr>` : ""}
             </table>
           </div>
-          ${paymentLinkForEmail && !estAvoir ? `
+          ${lienCarte ? `
+          <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
+            <tr><td align="center">
+              <a href="${lienCarte}" style="display:inline-block;background:${brand};color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;padding:14px 36px;border-radius:12px;">
+                Payer par carte &rarr;
+              </a>
+            </td></tr>
+          </table>` : ""}
+          ${paymentLinkForEmail && !estAvoir && !lienCarte ? `
           <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
             <tr><td align="center">
               <a href="${paymentLinkForEmail}" style="display:inline-block;background:${brand};color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;padding:14px 36px;border-radius:12px;">

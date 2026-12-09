@@ -6,6 +6,7 @@ import { exigerActe } from "@/lib/droits";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { euros } from "@/lib/format";
 import { expediteur } from "@/lib/expediteur";
+import { lienCarteSiProposee } from "@/lib/paiement-carte";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -71,6 +72,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   const borderColor = reminderNum >= 3 ? "#dc2626" : reminderNum === 2 ? "#d97706" : "#4f46e5";
   const btnColor = reminderNum >= 3 ? "#dc2626" : "#4f46e5";
 
+  // Le lien carte (constaté par Deviso) passe avant le lien externe.
+  const lienPaiement = (await lienCarteSiProposee(workspaceId, invoice)) ?? invoice.payment_link_url;
   const html = `<!DOCTYPE html>
 <html lang="fr">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
@@ -102,10 +105,10 @@ export async function POST(req: NextRequest, { params }: Params) {
               </tr>` : ""}
             </table>
           </div>
-          ${invoice.payment_link_url ? `
+          ${lienPaiement ? `
           <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;">
             <tr><td align="center">
-              <a href="${invoice.payment_link_url}" style="display:inline-block;background:${btnColor};color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;padding:14px 36px;border-radius:12px;">
+              <a href="${lienPaiement}" style="display:inline-block;background:${btnColor};color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;padding:14px 36px;border-radius:12px;">
                 Payer maintenant &rarr;
               </a>
             </td></tr>

@@ -23,6 +23,7 @@ import {
   Send, CreditCard, MailCheck, Check, Bell, Download, RadioTower, ShieldCheck, Landmark, Undo2, RefreshCw,
 } from "lucide-react";
 import { GuidedTourBanner } from "@/components/GuidedTourBanner";
+import { FactureCarte } from "@/components/FactureCarte";
 import { FacturXCompliance, problemesConformite } from "@/components/FacturXCompliance";
 import { usePermission, useIsMember } from "@/components/PlanContext";
 import { FeuilleDocument } from "@/components/document/FeuilleDocument";
@@ -597,6 +598,7 @@ function FactureVue({ invoice, id, hasChorusPro, feuille, feuilleKo }: {
               {messageRelance && <Retour ton={messageRelance.ton}>{messageRelance.texte}</Retour>}
             </>
           )}
+          {!estAvoir && <FactureCarte invoiceId={id} statut={inv.status} peutModifier={peutEnvoyerFacture} />}
           {canPaymentLink && (
             <>
               <BoutonListe icone={CreditCard} onClick={handlePaymentLink} disabled={generatingLink}>

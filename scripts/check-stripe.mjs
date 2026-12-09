@@ -24,7 +24,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const ECRITURES = /stripe\.[A-Za-z.]*\.(create|update|del|cancel)\s*\(/g;
-const GARDE = /estCompteDemo|is_demo/;
+// estEspaceDemo est plus stricte (elle couvre aussi les membres d'un espace de démonstration).
+const GARDE = /estCompteDemo|estEspaceDemo|is_demo/;
 
 function fichiers(dossier, acc = []) {
   for (const nom of readdirSync(dossier)) {

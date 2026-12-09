@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { joindrePaiementsCarte } from "@/lib/paiement-carte-export";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
@@ -44,6 +45,8 @@ export async function GET(req: NextRequest) {
         .order("id", { ascending: true })
         .range(de, a)
     );
+    // Paiements par carte : compte d'attente, frais, versement.
+    invoices = await joindrePaiementsCarte(supabase, invoices);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

@@ -37,6 +37,20 @@ export interface FactureExport {
   payment_link_url?: string | null;
   /** Option pour la TVA d'apres les debits (prestations de services). */
   payment_on_debit?: boolean | null;
+  /**
+   * Paiement par carte constate chez Stripe (table paiements_carte). Present :
+   * le reglement passe par le compte d'attente des paiements par carte, les
+   * frais Stripe sont une charge, et le versement en banque solde l'attente.
+   */
+  carte?: PaiementCarteExport | null;
+}
+
+export interface PaiementCarteExport {
+  frais: number | null;
+  net: number | null;
+  payout_id: string | null;
+  /** Date d'arrivee du versement en banque (ISO). */
+  verse_le: string | null;
 }
 
 /**
@@ -316,6 +330,7 @@ export function ecrituresComptables(
 
   const ecritures: Ecriture[] = [];
   let nLettrage = 0;
+  const versements = new Map<string, { date: string; net: number }>();
 
   invoices.forEach((inv, i) => {
     const date = fecDate(inv.issue_date);
@@ -381,9 +396,16 @@ export function ecrituresComptables(
 
     if (payee) {
       const payLib = `${avoir ? "Remboursement" : "Reglement"} ${ref}`;
+      // Paye par carte : l'argent n'est pas encore en banque, il est chez
+      // Stripe (compte d'attente) ; la banque ne le recoit qu'au versement,
+      // net des frais. Ecrire 512 ici ferait une ligne de banque introuvable
+      // sur le releve et oublierait les frais.
+      const carte = !avoir && inv.carte ? inv.carte : null;
       const lignesBanque: Ligne[] = [
         // Un avoir rembourse sort de la banque, il n'y entre pas.
-        { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", ...sens(ttc, true) },
+        carte
+          ? { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", ...sens(ttc, true) }
+          : { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", ...sens(ttc, true) },
         { compte: plan.clients, compteLib: "Clients", auxNum: cCode, auxLib: clientLib, ...sens(ttc, false), lettrage: lettre, dateLet: payDate, rangLettrage: rang, siren: inv.client_siren, tiers: "client" },
       ];
       // Le paiement rend la TVA exigible : du compte d'attente au 44571.
@@ -392,8 +414,42 @@ export function ecrituresComptables(
         lignesBanque.push({ compte: plan.tvaCollectee, compteLib: `TVA collectee ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, false) });
       }
       ecritures.push({ journal: plan.journalBanque, journalLib: "Banque", date: payDate, ref, lib: payLib, nature: "reglement", lignes: lignesBanque, ordre: i * 2 + 1 });
+
+      if (carte) {
+        const frais = arrondi2(carte.frais ?? 0);
+        if (frais > 0) {
+          ecritures.push({
+            journal: plan.journalBanque, journalLib: "Banque", date: payDate, ref, lib: `Frais carte ${ref}`, nature: "reglement",
+            lignes: [
+              { compte: plan.fraisCarte, compteLib: "Frais paiements carte", auxNum: "", auxLib: "", debit: frais, credit: 0 },
+              { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", debit: 0, credit: frais },
+            ],
+            ordre: i * 2 + 1,
+          });
+        }
+        if (carte.payout_id && carte.verse_le) {
+          const v = versements.get(carte.payout_id) ?? { date: fecDate(carte.verse_le), net: 0 };
+          v.net = arrondi2(v.net + arrondi2(carte.net ?? ttc - frais));
+          versements.set(carte.payout_id, v);
+        }
+      }
     }
   });
+
+  // Versements de Stripe en banque : UNE ecriture par versement, au montant
+  // exact du virement recu, pour que la ligne de banque se retrouve telle
+  // quelle sur le releve. Le compte d'attente retombe a zero.
+  let k = 0;
+  for (const [payout, v] of versements) {
+    ecritures.push({
+      journal: plan.journalBanque, journalLib: "Banque", date: v.date, ref: payout.slice(-12), lib: "Versement Stripe", nature: "reglement",
+      lignes: [
+        { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", debit: v.net, credit: 0 },
+        { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", debit: 0, credit: v.net },
+      ],
+      ordre: invoices.length * 2 + k++,
+    });
+  }
 
   // ── Achats : journal des achats ─────────────────────────────────────────
   //

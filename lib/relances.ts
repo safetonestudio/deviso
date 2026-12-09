@@ -1,4 +1,5 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { lienCarteSiProposee } from "@/lib/paiement-carte";
 import { publicBaseUrl, proposalShareUrl } from "@/lib/public-url";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { euros } from "@/lib/format";
@@ -85,7 +86,7 @@ export async function relancesDues(
   // ── 2. Factures ──────────────────────────────────────────────────────────
   const { data: invoices } = await supabase
     .from("invoices")
-    .select("id, invoice_number, client_name, client_email, client_company, total_ttc, due_date, payment_link_url, reminder_count, seller_name, seller_company, user_id, issue_date")
+    .select("id, invoice_number, client_name, client_email, client_company, total_ttc, due_date, payment_link_url, reminder_count, seller_name, seller_company, user_id, issue_date, status, invoice_type, carte_retiree")
     .eq("status", "sent")
     // Jamais un avoir. C'est un montant qu'on rend : relancer son client pour
     // qu'il paie l'argent qu'on lui doit est le message le plus gênant que ce
@@ -115,7 +116,8 @@ export async function relancesDues(
 
     const html = buildInvoiceReminderEmail({
       clientName, senderName, invoiceNumber: invoice.invoice_number,
-      amount, daysOverdue, paymentLinkUrl: invoice.payment_link_url,
+      // Le lien carte (constaté par Deviso) passe avant le lien externe.
+      amount, daysOverdue, paymentLinkUrl: (await lienCarteSiProposee(invoice.user_id, invoice)) ?? invoice.payment_link_url,
       reminderNum, urgency,
       customMessage: profile.plan !== "free" ? profile.reminder_message : null,
       plan: profile.plan,

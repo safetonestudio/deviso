@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { joindrePaiementsCarte } from "@/lib/paiement-carte-export";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dossiersDuCabinet } from "@/lib/cabinet-acces";
@@ -102,6 +103,8 @@ async function exporter(req: NextRequest) {
         if (ecritures) q = q.in("status", [...STATUTS_FEC]);
         return q.order("issue_date", { ascending: true }).order("id", { ascending: true }).range(de, a);
       });
+      // Paiements par carte : compte d'attente, frais, versement.
+      invoices = await joindrePaiementsCarte(admin, invoices);
     } catch (e) {
       return NextResponse.json({ error: (e as Error).message }, { status: 500 });
     }

@@ -32,6 +32,12 @@ export type PlanComptesFec = {
   tvaAutoliquideeHorsUe: string;
   /** TVA due sur achats autoliquidés en France (sous-traitance du bâtiment, catégorie AE). */
   tvaAutoliquideeFrance: string;
+  // Paiement par carte (09/12/2026) : le client paie chez Stripe, l'argent
+  // arrive en banque plus tard, net des frais. Compte d'attente entre les deux.
+  /** Paiements par carte en attente de versement (Stripe). */
+  attenteCarte: string;
+  /** Frais retenus par Stripe sur les paiements par carte. */
+  fraisCarte: string;
 };
 
 export const PLAN_PAR_DEFAUT: PlanComptesFec = {
@@ -53,6 +59,8 @@ export const PLAN_PAR_DEFAUT: PlanComptesFec = {
   tvaAutoliquidee: "445200",
   tvaAutoliquideeHorsUe: "445210",
   tvaAutoliquideeFrance: "445220",
+  attenteCarte: "511200",
+  fraisCarte: "627800",
 };
 
 export const LIBELLES_PLAN: Record<keyof PlanComptesFec, string> = {
@@ -74,6 +82,8 @@ export const LIBELLES_PLAN: Record<keyof PlanComptesFec, string> = {
   tvaAutoliquidee: "TVA due intracommunautaire (fournisseurs de l'UE)",
   tvaAutoliquideeHorsUe: "TVA due autoliquidée (fournisseurs hors UE)",
   tvaAutoliquideeFrance: "TVA due autoliquidée (sous-traitance, France)",
+  attenteCarte: "Paiements par carte à recevoir (Stripe)",
+  fraisCarte: "Frais des paiements par carte",
 };
 
 const estJournal = (v: unknown) => typeof v === "string" && /^[A-Z0-9]{1,6}$/.test(v);
@@ -104,9 +114,13 @@ export function validerPlan(saisie: unknown): { plan: PlanComptesFec } | { erreu
     ["fournisseurs", "401"], ["avancesFournisseurs", "409"], ["achatsServices", "60"], ["achatsBiens", "60"],
     ["tvaDeductible", "4456"], ["tvaDeductibleAutoliq", "4456"], ["tvaAutoliquidee", "4452"],
     ["tvaAutoliquideeHorsUe", "4452"], ["tvaAutoliquideeFrance", "4452"],
+    ["attenteCarte", "5"], ["fraisCarte", "62"],
   ];
   for (const [cle, prefixe] of classes) {
     if (!plan[cle].startsWith(prefixe)) return { erreur: `${LIBELLES_PLAN[cle]} : doit commencer par ${prefixe}` };
+  }
+  if (plan.attenteCarte === plan.banque) {
+    return { erreur: "Le compte d'attente des paiements par carte doit différer du compte de banque" };
   }
   if (new Set([plan.journalVentes, plan.journalBanque, plan.journalAchats]).size < 3) {
     return { erreur: "Les journaux de ventes, d'achats et de banque doivent être différents" };
