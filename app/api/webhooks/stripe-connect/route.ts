@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
 import {
-  constaterSession, constaterRemboursement, constaterLitige, constaterVersement, synchroniserCompte,
+  constaterSession, constaterFrais, constaterRemboursement, constaterLitige, constaterVersement, synchroniserCompte,
 } from "@/lib/paiement-carte";
 
 /**
@@ -37,6 +37,10 @@ export async function POST(req: NextRequest) {
         await constaterSession(s.id, compte);
         break;
       }
+      case "charge.succeeded":
+      case "charge.updated":
+        await constaterFrais(event.data.object as Stripe.Charge, compte);
+        break;
       case "charge.refunded":
         await constaterRemboursement(event.data.object as Stripe.Charge, compte);
         break;

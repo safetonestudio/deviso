@@ -98,13 +98,50 @@ export async function lienCarteSiProposee(
 // ── Activation ──────────────────────────────────────────────────────────────
 
 /**
- * Crée (une fois) le compte Stripe de l'espace et renvoie le lien d'inscription
- * chez Stripe. Le compte est du type où Stripe facture SES frais à
- * l'utilisateur et porte les pertes : Deviso ne paie rien et ne répond de rien
- * (`controller.fees.payer = account`, `losses.payments = stripe`), l'utilisateur
- * a le tableau de bord Stripe complet.
+ * Crée le compte connecté chez Stripe par l'API Accounts v2 : depuis fin 2026,
+ * Stripe refuse la création v1 pour une nouvelle plateforme (constaté en test
+ * le 09/12). Le SDK installé ne connaît pas encore la v2, d'où l'appel direct.
+ * Seule la CRÉATION passe par la v2 : le lien d'inscription, la lecture de
+ * l'état et les paiements restent en v1, qui accepte ces comptes (vérifié :
+ * la lecture v1 rend controller.fees.payer = account, losses.payments = stripe).
+ *
+ * Rien sur l'identité (ni pays de facturation détaillé, ni adresse) : une
+ * plateforme française ne peut la poser que par jeton de compte ; l'utilisateur
+ * la remplit chez Stripe pendant l'inscription.
  */
-export async function lienInscription(workspaceId: string, email: string | null): Promise<string> {
+async function creerCompteV2(workspaceId: string): Promise<string> {
+  const r = await fetch("https://api.stripe.com/v2/core/accounts", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+      "content-type": "application/json",
+      "stripe-version": "2026-11-18.endive",
+      "idempotency-key": `deviso-compte-${workspaceId}-${cleReelle() ? "live" : "test"}`,
+    },
+    body: JSON.stringify({
+      dashboard: "full",
+      identity: { country: "fr" },
+      // Stripe facture SES frais à l'utilisateur et porte les pertes : Deviso
+      // ne paie rien et ne répond de rien.
+      defaults: { responsibilities: { fees_collector: "stripe", losses_collector: "stripe" } },
+      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+      metadata: { deviso_espace: workspaceId },
+    }),
+  });
+  const corps = (await r.json().catch(() => null)) as { id?: string; error?: { message?: string } } | null;
+  if (!r.ok || !corps?.id) {
+    const message = corps?.error?.message ?? `HTTP ${r.status}`;
+    throw Object.assign(new Error(`Création du compte Stripe : ${message}`), { type: "StripeInvalidRequestError" });
+  }
+  return corps.id;
+}
+
+/**
+ * Crée (une fois) le compte Stripe de l'espace et renvoie le lien d'inscription
+ * chez Stripe. Stripe facture SES frais à l'utilisateur et porte les pertes ;
+ * l'utilisateur a le tableau de bord Stripe complet.
+ */
+export async function lienInscription(workspaceId: string, _email: string | null): Promise<string> {
   // Démonstration : refusée avec la clé RÉELLE (aucun objet chez Stripe en
   // production). Avec la clé de test, les objets créés sont des objets de test,
   // c'est ainsi que la traversée titulaire / membre se rejoue (carte-traversee).
@@ -113,20 +150,7 @@ export async function lienInscription(workspaceId: string, email: string | null)
   // touché, ses paiements restent rattachés.
   let compte = await compteDeLEspace(workspaceId);
   if (!compte) {
-    const cree = await stripe.accounts.create(
-      {
-        country: "FR",
-        ...(email ? { email } : {}),
-        controller: {
-          fees: { payer: "account" },
-          losses: { payments: "stripe" },
-          requirement_collection: "stripe",
-          stripe_dashboard: { type: "full" },
-        },
-        metadata: { deviso_espace: workspaceId },
-      },
-      { idempotencyKey: `deviso-compte-${workspaceId}-${cleReelle() ? "live" : "test"}` },
-    );
+    const cree = await stripe.accounts.retrieve(await creerCompteV2(workspaceId));
     const { error } = await admin().from("stripe_comptes_connectes").insert({
       user_id: workspaceId,
       stripe_account_id: cree.id,
@@ -379,6 +403,24 @@ async function chargeDeviso(charge: Stripe.Charge | string, stripeAccountId: str
 }
 
 /**
+ * Frais Stripe d'un paiement, dès que Stripe les a calculés (`charge.updated`
+ * porte alors la transaction de solde). Au constat, ils ne sont souvent pas
+ * encore connus ; sans eux, l'export n'écrirait pas la charge de frais.
+ */
+export async function constaterFrais(charge: Stripe.Charge, stripeAccountId: string): Promise<void> {
+  const ref = charge.balance_transaction;
+  if (!ref) return;
+  const bt = typeof ref === "string"
+    ? await stripe.balanceTransactions.retrieve(ref, {}, { stripeAccount: stripeAccountId })
+    : ref;
+  await admin().from("paiements_carte")
+    .update({ frais: bt.fee / 100, net: bt.net / 100, disponible_le: new Date(bt.available_on * 1000).toISOString(), updated_at: new Date().toISOString() })
+    .eq("stripe_account_id", stripeAccountId)
+    .eq("charge_id", charge.id)
+    .is("frais", null);
+}
+
+/**
  * Remboursement fait par l'utilisateur dans Stripe. Deviso NE défait PAS la
  * facture : une facture payée ne s'annule que par un avoir, et l'encaissement
  * déclaré à la Plateforme Agréée ne se reprend pas. On constate et on prévient.
@@ -445,6 +487,12 @@ export async function constaterVersement(payout: Stripe.Payout, stripeAccountId:
   });
   if (error) throw new Error(`Enregistrement du versement : ${error.message}`);
 
+  // Virement déclenché à la main par l'utilisateur dans son tableau de bord :
+  // Stripe ne sait pas dire quels paiements il contient (filtre réservé aux
+  // virements automatiques, constaté en test le 09/12). Le versement reste
+  // enregistré à son montant exact, c'est lui qui fait l'écriture de banque ;
+  // seul le rattachement paiement par paiement est sauté.
+  if (!payout.automatic) return 0;
   let n = 0;
   for await (const bt of stripe.balanceTransactions.list(
     { payout: payout.id, limit: 100, expand: ["data.source"] },

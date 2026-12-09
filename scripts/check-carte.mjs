@@ -9,7 +9,8 @@
  * 2. Toute session de paiement, toute relecture de session et toute lecture de
  *    solde visent le compte connecté (`stripeAccount`).
  * 3. Le compte connecté est du type où Stripe facture l'utilisateur et porte
- *    les pertes (`fees.payer = account`, `losses.payments = stripe`).
+ *    les pertes (Accounts v2 : `fees_collector` et `losses_collector` valent
+ *    `stripe`), et il n'est créé qu'à un seul endroit.
  * 4. Le webhook des comptes connectés a son propre secret.
  *
  * Usage : node scripts/check-carte.mjs
@@ -59,12 +60,11 @@ export function controler(sources) {
     if (liste.length === 0) erreurs.push(`lib/paiement-carte.ts : ${motif.slice(0, -1)} introuvable`);
     for (const a of liste) if (!/stripeAccount\s*:/.test(a)) erreurs.push(`lib/paiement-carte.ts : ${motif.slice(0, -1)} sans stripeAccount (viserait le compte de Deviso)`);
   }
-  const comptes = appels(lib, "stripe.accounts.create(");
-  if (comptes.length !== 1) erreurs.push("lib/paiement-carte.ts : une seule création de compte connecté attendue");
-  for (const a of comptes) {
-    if (!/payer:\s*"account"/.test(a)) erreurs.push("compte connecté : fees.payer doit valoir \"account\" (Stripe facture l'utilisateur, pas Deviso)");
-    if (!/payments:\s*"stripe"/.test(a)) erreurs.push("compte connecté : losses.payments doit valoir \"stripe\" (Deviso ne porte pas les pertes)");
-  }
+  if (/stripe\.accounts\.create\(/.test(lib)) erreurs.push("lib/paiement-carte.ts : création v1 (stripe.accounts.create) interdite, Accounts v2 seulement");
+  const creations = lib.split("/v2/core/accounts\"").length - 1;
+  if (creations !== 1) erreurs.push("lib/paiement-carte.ts : une seule création de compte connecté attendue (/v2/core/accounts)");
+  if (!/fees_collector:\s*"stripe"/.test(lib)) erreurs.push("compte connecté : fees_collector doit valoir \"stripe\" (Stripe facture l'utilisateur, pas Deviso)");
+  if (!/losses_collector:\s*"stripe"/.test(lib)) erreurs.push("compte connecté : losses_collector doit valoir \"stripe\" (Deviso ne porte pas les pertes)");
   // Démonstration : refusée avec la clé réelle à la création du compte ET de la session.
   const gardesDemo = (lib.match(/estEspaceDemo\(/g) ?? []).length;
   if (gardesDemo < 2) erreurs.push("lib/paiement-carte.ts : la démonstration doit être refusée (clé réelle) à l'activation et au paiement");
@@ -89,7 +89,7 @@ if (isMain) {
     ["paiement par la plateforme", { ...sources, "lib/x.ts": "await stripe.checkout.sessions.create({ payment_intent_data: { transfer_data: { destination: a } } });" }],
     ["session sans compte connecté", { ...sources, "lib/paiement-carte.ts": lib.replace(/\{ stripeAccount: compte!\.stripe_account_id \}/, "{}") }],
     ["démonstration plus refusée", { ...sources, "lib/paiement-carte.ts": lib.replaceAll("(await estEspaceDemo(", "(await Promise.resolve(") }],
-    ["pertes portées par Deviso", { ...sources, "lib/paiement-carte.ts": lib.replace('payments: "stripe"', 'payments: "application"') }],
+    ["pertes portées par Deviso", { ...sources, "lib/paiement-carte.ts": lib.replace('losses_collector: "stripe"', 'losses_collector: "application"') }],
   ];
   let contre = 0;
   for (const [nom, s] of temoins) {
