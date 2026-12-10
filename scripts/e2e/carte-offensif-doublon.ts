@@ -39,6 +39,7 @@ const W = process.env.FACTURE_W!, S1 = process.env.SESSION_1!, S2 = process.env.
   const notifs = async (depuis: string) => ((await db.from("notifications").select("title").eq("user_id", t.userId).eq("link", `/invoices/${W}`).gte("created_at", depuis)).data ?? []).map((n) => n.title);
   const premierJour = new Date(Math.min(ch(s1).created, ch(s2).created) * 1000).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 
+  await db.from("limites_regler").delete().neq("cle", ""); // retours client nombreux
   console.log("── Deux paiements constatés en même temps, 5 manches ───────");
   for (let manche = 1; manche <= 5; manche++) {
     await db.from("paiements_carte").delete().eq("invoice_id", W);

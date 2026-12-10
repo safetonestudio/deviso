@@ -67,6 +67,8 @@ const ATTENDU = {
   stripe_comptes_connectes: { t: "S", m: "S", c: "S", e: "", a: "" },
   paiements_carte: { t: "S", m: "S", c: "S", e: "", a: "" },
   versements_carte: { t: "S", m: "S", c: "S", e: "", a: "" },
+  // Limite de débit de /regler (migration 20261210) : serveur seul.
+  limites_regler: SERVEUR,
   team_members: { t: "S", m: "S", c: "S", e: "", a: "" },
   // I du titulaire : sa propre ligne existe déjà, l'insertion franchit la RLS
   // et bute sur la clé primaire, c'est le comportement voulu.
@@ -97,6 +99,7 @@ const ATTENDU = {
 // reste permise au titulaire et au membre (non sondée : elle consommerait un numéro).
 const RPC_ATTENDU = {
   next_invoice_number: { args: (t) => ({ p_user_id: t }), refus: ["t", "m", "c", "e", "a"] },
+  compter_visite_regler: { args: () => ({ p_cle: "matrice", p_fenetre: new Date().toISOString() }), refus: ["t", "m", "c", "e", "a"] },
   next_acompte_number: { args: (t) => ({ p_user_id: t }), refus: ["t", "m", "c", "e", "a"] },
   next_proposal_number: { args: (t) => ({ p_user_id: t }), refus: ["c", "e", "a"] },
   next_document_seq: { args: null, refus: ["t", "m", "c", "e", "a"] },

@@ -48,6 +48,13 @@ export interface FactureExport {
    * Stripe : le remboursement sort du compte d'attente, pas de la banque.
    */
   rembourse_par_carte?: boolean | null;
+  /**
+   * Rattachement a l'exercice exporte (repartirExercice) : une facture emise
+   * une annee et reglee une autre n'a sa vente que dans l'export de l'annee
+   * d'emission et son reglement que dans celui de l'annee du paiement.
+   * Absent : vente et reglement dans le meme export.
+   */
+  exercice?: "vente_seule" | "reglement_seul" | null;
 }
 
 export interface PaiementCarteExport {
@@ -185,6 +192,28 @@ export class EcritureDesequilibree extends Error {
 
 /** Statuts qui entrent dans le FEC : une facture emise, payee ou non. */
 export const STATUTS_FEC = ["sent", "paid"] as const;
+
+/**
+ * Rattache chaque facture a l'exercice `annee` (revue du 10/12) : une
+ * ecriture n'appartient qu'a l'exercice de sa date. Avant, une facture emise
+ * en decembre et reglee en janvier mettait son reglement (date de janvier)
+ * dans le FEC de decembre, et le FEC de janvier l'ignorait.
+ *  - `emises` : factures emises dans l'annee ; reglees une autre annee, elles
+ *    gardent la vente seule (le client reste du en fin d'exercice) ;
+ *  - `regleesHors` : factures reglees dans l'annee mais emises une autre
+ *    annee ; seul leur reglement entre dans cet export.
+ * Sans date de paiement, le reglement reste avec la vente (comportement
+ * anterieur, pas de date a laquelle le deplacer).
+ */
+export function repartirExercice<T extends FactureExport>(emises: T[], regleesHors: T[], annee: string): T[] {
+  const anneeDe = (d?: string | null) => (d ?? "").slice(0, 4);
+  const v = emises.map((f) =>
+    f.status === "paid" && f.paid_at && anneeDe(f.paid_at) !== annee ? { ...f, exercice: "vente_seule" as const } : f);
+  const r = regleesHors
+    .filter((f) => f.status === "paid" && anneeDe(f.paid_at) === annee && anneeDe(f.issue_date) !== annee)
+    .map((f) => ({ ...f, exercice: "reglement_seul" as const }));
+  return [...v, ...r];
+}
 
 export function estAvoir(inv: Pick<FactureExport, "invoice_type" | "type_code">): boolean {
   return inv.invoice_type === "avoir" || inv.type_code === "381";
@@ -401,10 +430,14 @@ export function ecrituresComptables(
     const ht = arrondi2(inv.total_ht ?? 0);
     const ttc = arrondi2(inv.total_ttc ?? 0);
     const ventNat = ventilationParNature(inv);
-    const payee = inv.status === "paid";
+    // Reglement dans cet export : facture payee, sauf si le paiement tombe
+    // dans un autre exercice. Lettrage seulement quand la vente ET le
+    // reglement sont dans le fichier : jamais une lettre sans sa contrepartie.
+    const payee = inv.status === "paid" && inv.exercice !== "vente_seule";
+    const avecVente = inv.exercice !== "reglement_seul";
     const payDate = payee ? fecDate(inv.paid_at || inv.updated_at || inv.issue_date) : "";
     const rang = nLettrage;
-    const lettre = payee ? codeLettrage(nLettrage++) : undefined;
+    const lettre = payee && avecVente ? codeLettrage(nLettrage++) : undefined;
 
 
     // Sens d'une ligne : `debitSurFacture` dit si elle est au debit sur une
@@ -440,7 +473,7 @@ export function ecrituresComptables(
         ...(t.attente !== 0 ? [{ compte: plan.tvaNonExigible, compteLib: `TVA collectee non exigible ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, false) }] : []),
       ]),
     ];
-    ecritures.push({ journal: plan.journalVentes, journalLib: "Ventes", date, ref, lib, nature: "vente", lignes: lignesVente, ordre: i * 2 });
+    if (avecVente) ecritures.push({ journal: plan.journalVentes, journalLib: "Ventes", date, ref, lib, nature: "vente", lignes: lignesVente, ordre: i * 2 });
 
     if (payee) {
       const payLib = `${avoir ? "Remboursement" : "Reglement"} ${ref}`;
@@ -457,7 +490,7 @@ export function ecrituresComptables(
         carte || avoirCarte
           ? { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", ...sens(ttc, true) }
           : { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", ...sens(ttc, true) },
-        { compte: plan.clients, compteLib: "Clients", auxNum: cCode, auxLib: clientLib, ...sens(ttc, false), lettrage: lettre, dateLet: payDate, rangLettrage: rang, siren: inv.client_siren, tiers: "client" },
+        { compte: plan.clients, compteLib: "Clients", auxNum: cCode, auxLib: clientLib, ...sens(ttc, false), lettrage: lettre, dateLet: lettre ? payDate : undefined, rangLettrage: lettre ? rang : undefined, siren: inv.client_siren, tiers: "client" },
       ];
       // Le paiement rend la TVA exigible : du compte d'attente au 44571.
       for (const t of tvasAttente) {

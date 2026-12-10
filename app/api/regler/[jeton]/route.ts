@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lireJetonCarte } from "@/lib/paiement-carte-regles";
 import { creerSessionCarte, ErreurCarte } from "@/lib/paiement-carte";
+import { ipDe, visiteAutorisee } from "@/lib/limite-regler";
 
 type Params = { params: Promise<{ jeton: string }> };
 
@@ -14,6 +15,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { jeton } = await params;
   const invoiceId = lireJetonCarte(jeton);
   if (!invoiceId) return NextResponse.json({ error: "Lien invalide" }, { status: 404 });
+  if (!(await visiteAutorisee(ipDe(req.headers), invoiceId))) {
+    return NextResponse.redirect(new URL(`/regler/${jeton}?erreur=TROP`, req.url), 303);
+  }
   try {
     const url = await creerSessionCarte(invoiceId);
     return NextResponse.redirect(url, 303);

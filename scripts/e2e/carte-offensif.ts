@@ -63,6 +63,8 @@ const aujourdhui = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Pa
 
   await reglages({ carte_active: true, carte_plafond: null });
 
+  // Compteurs de la limite de débit remis à zéro : ce script clique beaucoup.
+  await db.from("limites_regler").delete().neq("cle", "");
   console.log("── Lien public : falsification ───────────────────────────────");
   const fX = await nouvelleFacture(120);
   const jX = jetonCarte(fX);
@@ -76,7 +78,15 @@ const aujourdhui = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Pa
   verifier("lien bien signé d'une facture inexistante : refus propre, pas d'erreur serveur", inconnu.status === 303 && inconnu.loc.includes("erreur=INTROUVABLE"), inconnu.loc.slice(0, 90));
 
   console.log("── Deux onglets, deux clics : une seule page payable ────────");
+  // Huit clics au MÊME instant (double clic, onglets) : une seule page.
+  const rafale = await Promise.all(Array.from({ length: 8 }, () => cliquer(jX)));
+  verifier("8 clics simultanés : tous vers une page Stripe", rafale.every((c) => c.cs), rafale.map((c) => c.loc.slice(-25)).join(" | "));
+  verifier("8 clics simultanés : UNE seule et même page", new Set(rafale.map((c) => c.cs)).size === 1, [...new Set(rafale.map((c) => c.cs))].join(" "));
+  const ouvertesX: string[] = [];
+  for await (const x of stripe.checkout.sessions.list({ status: "open", created: { gte: Math.floor(Date.now() / 1000) - 600 }, limit: 100 }, { stripeAccount: acct })) if (x.metadata?.deviso_facture === fX) ouvertesX.push(x.id);
+  verifier("chez Stripe : une seule page ouverte pour la facture", ouvertesX.length === 1, ouvertesX.join(" "));
   const c1 = await cliquer(jX), c2 = await cliquer(jX), c3 = await cliquer(jX);
+  verifier("clics suivants : la même page que la rafale", c1.cs === rafale[0].cs);
   verifier("1er clic : page de paiement Stripe", Boolean(c1.cs) && c1.loc.startsWith("https://checkout.stripe.com/"), c1.loc.slice(0, 60));
   verifier("2e et 3e clics : LA MÊME page (pas de seconde page payable)", c1.cs === c2.cs && c2.cs === c3.cs, `${c1.cs} ${c2.cs} ${c3.cs}`);
   const s1 = await stripe.checkout.sessions.retrieve(c1.cs!, {}, { stripeAccount: acct });
@@ -90,6 +100,10 @@ const aujourdhui = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Pa
   const apresRetrait = await cliquer(jX);
   verifier("nouveau clic : refusé (INDISPONIBLE), aucune page", apresRetrait.loc.includes("erreur=INDISPONIBLE") && !apresRetrait.cs);
   await t.call(`/api/invoices/${fX}/carte`, { method: "PATCH", body: JSON.stringify({ carte_retiree: false }) });
+  const pgTrop = (await (await fetch(`${base}/regler/${jX}?erreur=TROP`)).text()).replace(/<!-- -->/g, "");
+  verifier("message de limite affiché : « Trop de tentatives depuis votre connexion »", /Trop de tentatives depuis votre connexion/.test(pgTrop));
+  const reprise = await cliquer(jX);
+  verifier("carte remise : un clic ouvre une NOUVELLE page (pas l'ancienne, expirée)", Boolean(reprise.cs) && reprise.cs !== c1.cs && (await etatSession(reprise.cs!)) === "open", `${reprise.cs}`);
 
   console.log("── Carte désactivée, plafond : les pages ouvertes ferment ───");
   const c4 = await cliquer(jX);
@@ -230,6 +244,20 @@ const aujourdhui = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Pa
   console.log("── Événements d'argent sur une vente faite hors Deviso ──────");
   const etrangere = { id: "ch_hors_deviso", object: "charge", amount_refunded: 500, balance_transaction: null, payment_intent: null } as unknown as Stripe.Charge;
   verifier("remboursement d'une vente hors Deviso : ignoré, pas de boucle d'erreurs", (await poster(evt("charge.refunded", etrangere))) === 200);
+
+  console.log("── Limite de débit de la page publique ──────────────────────");
+  await db.from("limites_regler").delete().neq("cle", "");
+  const jInc = jetonCarte(autreId);
+  const salve: string[] = [];
+  // 41 clics : même si la salve chevauche deux fenêtres de 10 minutes,
+  // l'une d'elles en reçoit au moins 21.
+  for (let k = 0; k < 41; k++) salve.push((await cliquer(jInc)).loc);
+  const premierRefus = salve.findIndex((l) => l.includes("erreur=TROP"));
+  verifier("les 20 premiers clics sont traités normalement", premierRefus === -1 || premierRefus >= 20, `refus au clic ${premierRefus + 1}`);
+  verifier("au-delà de 20 clics en 10 minutes : refus « trop de tentatives », sans appel à Stripe", premierRefus >= 20 && salve.slice(premierRefus).every((l) => l.includes("erreur=TROP") || l.includes("erreur=INTROUVABLE")), `refus au clic ${premierRefus + 1}`);
+  const autreFacture = await cliquer(jX);
+  verifier("une AUTRE facture depuis la même connexion reste payable", Boolean(autreFacture.cs) || /erreur=(DEJA_PAYEE|INDISPONIBLE)/.test(autreFacture.loc), autreFacture.loc.slice(-40));
+  await db.from("limites_regler").delete().neq("cle", "");
 
   bilan();
 })().catch((e) => { console.error(e); process.exit(1); });

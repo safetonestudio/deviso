@@ -87,7 +87,7 @@ if (isMain) {
   const temoins = [
     ["commission ajoutée", { ...sources, "lib/x.ts": "await stripe.paymentIntents.create({ amount: 1, application_fee_amount: 5 });" }],
     ["paiement par la plateforme", { ...sources, "lib/x.ts": "await stripe.checkout.sessions.create({ payment_intent_data: { transfer_data: { destination: a } } });" }],
-    ["session sans compte connecté", { ...sources, "lib/paiement-carte.ts": lib.replace(/\{ stripeAccount: compte!\.stripe_account_id \}/, "{}") }],
+    ["session sans compte connecté", { ...sources, "lib/paiement-carte.ts": lib.replace(/\{ stripeAccount: compte!\.stripe_account_id, idempotencyKey: cle \}/, "{ idempotencyKey: cle }") }],
     ["démonstration plus refusée", { ...sources, "lib/paiement-carte.ts": lib.replaceAll("(await estEspaceDemo(", "(await Promise.resolve(") }],
     ["pertes portées par Deviso", { ...sources, "lib/paiement-carte.ts": lib.replace('losses_collector: "stripe"', 'losses_collector: "application"') }],
   ];

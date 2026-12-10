@@ -7,7 +7,8 @@ import { journaliser } from "@/lib/cabinet-journal";
 import { genererFec, genererCsvFactures, nomFichierFec, segmentFichier, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
 import { genererQuadra, nomPieceQuadra } from "@/lib/export-quadra";
 import { chargerAchats, toutLire } from "@/lib/achats-export";
-import type { AchatExport } from "@/lib/exports-comptables";
+import { facturesDeLExercice } from "@/lib/factures-exercice";
+import type { AchatExport, FactureExport } from "@/lib/exports-comptables";
 import { creerZip, type FichierZip } from "@/lib/zip";
 import { validerPlan, PLAN_PAR_DEFAUT } from "@/lib/plan-comptes-fec";
 import { generateFacturXPdf } from "@/lib/facturx";
@@ -94,16 +95,18 @@ async function exporter(req: NextRequest) {
     let invoices: Invoice[];
     let versementsCarte: Awaited<ReturnType<typeof mouvementsCarteDeLAnnee>> = [];
     try {
-      invoices = await toutLire<Invoice>((de, a) => {
-        let q = admin
-          .from("invoices")
-          .select("*")
-          .eq("user_id", ownerId)
-          .gte("issue_date", `${year}-01-01`)
-          .lte("issue_date", `${year}-12-31`);
-        if (ecritures) q = q.in("status", [...STATUTS_FEC]);
-        return q.order("issue_date", { ascending: true }).order("id", { ascending: true }).range(de, a);
-      });
+      // Écritures (FEC, Quadra) : chaque règlement dans l'exercice de sa date
+      // (facturesDeLExercice). Liste des factures : celles émises dans l'année.
+      invoices = ecritures
+        ? await facturesDeLExercice<Invoice & FactureExport>(admin, ownerId, year)
+        : await toutLire<Invoice>((de, a) =>
+            admin
+              .from("invoices")
+              .select("*")
+              .eq("user_id", ownerId)
+              .gte("issue_date", `${year}-01-01`)
+              .lte("issue_date", `${year}-12-31`)
+              .order("issue_date", { ascending: true }).order("id", { ascending: true }).range(de, a));
       // Paiements par carte : compte d'attente, frais, versement.
       invoices = await joindrePaiementsCarte(admin, invoices);
       if (ecritures) versementsCarte = await mouvementsCarteDeLAnnee(admin, ownerId, year);
@@ -152,7 +155,7 @@ async function exporter(req: NextRequest) {
     // Quadra lit les PDF à côté du fichier, sous un nom 8.3 écrit dans
     // l'écriture (position 182) ; le FEC les range dans pieces/, nommés comme
     // leur pièce (PieceRef).
-    const numerotees = (invoices ?? []).filter((inv) => inv.invoice_number);
+    const numerotees = (invoices ?? []).filter((inv) => inv.invoice_number && (inv as FactureExport).exercice !== "reglement_seul");
     const nomsQuadra = new Map(numerotees.map((inv, k) => [inv.invoice_number as string, nomPieceQuadra(k)]));
     fichiers.push(
       format === "quadra"
@@ -173,6 +176,9 @@ async function exporter(req: NextRequest) {
       // Un brouillon peut porter un numéro (envoi par e-mail échoué) : seule une
       // facture émise est une pièce, comme pour les écritures.
       if (!inv.invoice_number || !(STATUTS_FEC as readonly string[]).includes(inv.status)) continue;
+      // Facture d'un autre exercice, présente pour son seul règlement : sa
+      // pièce est dans l'archive de son année d'émission.
+      if ((inv as FactureExport).exercice === "reglement_seul") continue;
       const lie = await documentLie(admin, inv, ownerId);
       const pdf = await generateFacturXPdf(inv as Invoice, { accent: p?.proposal_color, modele: p?.proposal_template }, paymentInfo, lie.numero, lie.date);
       const nomPdf = format === "quadra" ? `${base}/${nomsQuadra.get(inv.invoice_number)}` : `${base}/pieces/${segmentPiece(inv.invoice_number)}.pdf`;

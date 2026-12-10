@@ -169,6 +169,24 @@ import { verifier, bilan } from "./lib.mjs";
     verifier("avoir « carte / en ligne » sans remboursement Stripe (PayPal) : banque, comme avant", eP.some((e) => e.lib === "Remboursement AV-C" && e.lignes.some((l) => l.compte === P.banque)));
   }
 
+  console.log("── Exercice : émise une année, réglée l'autre ─────────────────");
+  {
+    const { repartirExercice } = await import("@/lib/exports-comptables");
+    const base = { issue_date: "2026-12-20", status: "paid", paid_at: "2027-01-05", total_ht: 100, total_ttc: 120, tva_rate: 20, items: [{ description: "x", quantity: 1, unit_price: 100, total: 100, tva_rate: 20 }], operation_category: "services", client_company: "C", client_siren: "552100554" };
+    const fD = { ...base, invoice_number: "F-DEC" };
+    const fV = { ...base, invoice_number: "F-VIR", paid_at: "2026-12-28" };
+    const e26 = ecrituresComptables(repartirExercice([fD, fV] as never[], [], "2026") as never, PLAN_PAR_DEFAUT);
+    const e27 = ecrituresComptables(repartirExercice([], [fD, fV] as never[], "2027") as never, PLAN_PAR_DEFAUT);
+    const s = (e: typeof e26, c: string) => Math.round(e.flatMap((x) => x.lignes).filter((l) => l.compte === c).reduce((t, l) => t + l.debit - l.credit, 0) * 100) / 100;
+    verifier("2026 : vente de F-DEC, sans son règlement de 2027", e26.some((e) => e.lib === "Facture F-DEC") && !e26.some((e) => e.lib === "Reglement F-DEC"));
+    verifier("2026 : F-VIR payée en 2026, vente et règlement", e26.some((e) => e.lib === "Reglement F-VIR"));
+    verifier("2026 : aucune écriture datée de 2027", e26.every((e) => e.date.startsWith("2026")), e26.map((e) => e.date).join(","));
+    verifier("2026 : client dû de 120 € en fin d'exercice (F-DEC)", s(e26, P.clients) === 120, String(s(e26, P.clients)));
+    verifier("2027 : règlement seul de F-DEC, daté de janvier", e27.length === 1 && e27[0].lib === "Reglement F-DEC" && e27[0].date === "20270105", JSON.stringify(e27.map((e) => [e.lib, e.date])));
+    verifier("2027 : pas de lettre sans sa contrepartie", e27.flatMap((e) => e.lignes).every((l) => !l.lettrage));
+    verifier("deux exercices réunis : clients soldés, banque 240 (deux règlements)", Math.round((s(e26, P.clients) + s(e27, P.clients)) * 100) === 0 && s(e26, P.banque) + s(e27, P.banque) === 240, `${s(e26, P.clients) + s(e27, P.clients)} ${s(e26, P.banque) + s(e27, P.banque)}`);
+  }
+
   console.log("── Frais annoncés ─────────────────────────────────────────────");
   verifier("1 000 € particulier : 15,25 €", fraisEstimes(1000, "particulier") === 15.25);
   verifier("1 000 € professionnelle : 28,25 €", fraisEstimes(1000, "professionnelle") === 28.25);

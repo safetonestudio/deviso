@@ -3,8 +3,9 @@ import { joindrePaiementsCarte, mouvementsCarteDeLAnnee } from "@/lib/paiement-c
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
-import { genererFec, nomFichierFec, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
-import { chargerAchats, toutLire } from "@/lib/achats-export";
+import { genererFec, nomFichierFec, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { chargerAchats } from "@/lib/achats-export";
+import { facturesDeLExercice } from "@/lib/factures-exercice";
 
 // GET /api/export/fec?year=2025, Solo + Pro.
 // Le contenu est fabrique par lib/exports-comptables, source partagee avec le
@@ -34,18 +35,9 @@ export async function GET(req: NextRequest) {
   let invoices;
   let versementsCarte;
   try {
-    invoices = await toutLire((de, a) =>
-      supabase
-        .from("invoices")
-        .select("*")
-        .eq("user_id", workspaceId)
-        .in("status", [...STATUTS_FEC])
-        .gte("issue_date", `${year}-01-01`)
-        .lte("issue_date", `${year}-12-31`)
-        .order("issue_date", { ascending: true })
-        .order("id", { ascending: true })
-        .range(de, a)
-    );
+    // Factures émises dans l'année, et règlements de l'année de factures
+    // émises une autre année : chaque écriture dans l'exercice de sa date.
+    invoices = await facturesDeLExercice(supabase, workspaceId, year);
     // Paiements par carte : compte d'attente, frais, versement.
     invoices = await joindrePaiementsCarte(supabase, invoices);
     versementsCarte = await mouvementsCarteDeLAnnee(supabase, workspaceId, year);

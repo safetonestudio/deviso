@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
 import { CreditCard, CheckCircle2, AlertCircle } from "lucide-react";
 import { lireJetonCarte, carteProposee } from "@/lib/paiement-carte-regles";
 import { compteDeLEspace, constaterSession, facturePourPaiement, ErreurCarte } from "@/lib/paiement-carte";
+import { ipDe, visiteAutorisee } from "@/lib/limite-regler";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Régler une facture", robots: { index: false, follow: false } };
@@ -20,6 +22,7 @@ const MESSAGES_ERREUR: Record<string, string> = {
   INDISPONIBLE: "Le paiement par carte n'est plus proposé pour cette facture. Contactez votre prestataire.",
   DEMO: "Paiement indisponible sur une démonstration.",
   STRIPE: "Le service de paiement n'a pas répondu. Réessayez dans un moment.",
+  TROP: "Trop de tentatives depuis votre connexion. Réessayez dans quelques minutes.",
 };
 
 /**
@@ -45,7 +48,11 @@ export default async function ReglerPage({ params, searchParams }: Props) {
   // (constat concurrent en cours). Sans cela, il revoyait le bouton « Payer »
   // et pouvait payer une seconde fois (revue du 10/12).
   let paiementRecu = false;
-  if (session && /^cs_[A-Za-z0-9_]+$/.test(session) && compte) {
+  // Retour de Stripe au-delà de la limite de débit : pas de constat ici
+  // (le webhook de Stripe l'enregistre de toute façon), page « en attente ».
+  const autorise = session ? await visiteAutorisee(ipDe(await headers()), invoiceId) : true;
+  if (session && !autorise) retourEnAttente = true;
+  if (session && autorise && /^cs_[A-Za-z0-9_]+$/.test(session) && compte) {
     try {
       const r = await constaterSession(session, compte.stripe_account_id, invoiceId);
       if (r.ok) paiementRecu = true;

@@ -268,10 +268,24 @@ export async function creerSessionCarte(invoiceId: string): Promise<string> {
     .find((s) => s.amount_total === enCentimes(facture.total_ttc) && s.url);
   if (ouverte?.url) return ouverte.url;
 
+  // Deux clics au même instant (double clic, deux onglets) voient tous deux
+  // « aucune page ouverte » : sans garde, chacun en créait une, et le client
+  // pouvait payer deux fois. La clé d'idempotence est la même pour les deux
+  // (facture, montant, dernière page connue) : Stripe ne crée qu'UNE page et
+  // rend la même aux deux. La page suivante (après expiration ou fermeture)
+  // change de clé, puisque la dernière page connue a changé.
+  const centimes = enCentimes(facture.total_ttc);
+  const derniere = await dernierePageDeLaFacture(compte!.stripe_account_id, facture.id);
+  const cle = createHash("sha256").update(`deviso-carte|${facture.id}|${centimes}|${derniere ?? "aucune"}`).digest("hex");
+  // Paramètres identiques exigés par Stripe pour une même clé : l'échéance
+  // est arrondie à la minute (31 à 32 minutes, Stripe exige au moins 30).
+  const expiration = (Math.floor(Date.now() / 60000) + 32) * 60;
   const jeton = jetonCarte(facture.id);
   const base = appUrl();
   const numero = facture.invoice_number ?? "";
-  const session = await stripe.checkout.sessions.create(
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await stripe.checkout.sessions.create(
     {
       mode: "payment",
       payment_method_types: ["card"],
@@ -279,7 +293,7 @@ export async function creerSessionCarte(invoiceId: string): Promise<string> {
         quantity: 1,
         price_data: {
           currency: "eur",
-          unit_amount: enCentimes(facture.total_ttc),
+          unit_amount: centimes,
           product_data: { name: `Facture ${numero}`.trim() },
         },
       }],
@@ -290,17 +304,44 @@ export async function creerSessionCarte(invoiceId: string): Promise<string> {
         description: `Facture ${numero}`.trim(),
         metadata: { deviso_facture: facture.id, deviso_espace: facture.user_id },
       },
-      // 31 minutes (Stripe exige au moins 30) : une page de paiement laissée
+      // 31 à 32 minutes (Stripe exige au moins 30) : une page de paiement laissée
       // ouverte ne reste pas payable une journée après un retrait de la carte.
-      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+      expires_at: expiration,
       success_url: `${base}/regler/${jeton}?session={CHECKOUT_SESSION_ID}`,
       cancel_url: `${base}/regler/${jeton}`,
       locale: "fr",
     },
-    { stripeAccount: compte!.stripe_account_id },
+    { stripeAccount: compte!.stripe_account_id, idempotencyKey: cle },
   );
+  } catch (e) {
+    // Clic concurrent encore en cours chez Stripe (même clé), ou à cheval sur
+    // une minute (échéance différente) : la page de l'autre clic existe ou
+    // va exister, on la rend.
+    const err = e as { type?: string; statusCode?: number };
+    if (err.type !== "StripeIdempotencyError" && err.statusCode !== 409) throw e;
+    for (let essai = 0; essai < 5; essai++) {
+      await new Promise((r) => setTimeout(r, 400));
+      const autre = (await sessionsOuvertes(compte!.stripe_account_id, facture.id)).find((s) => s.amount_total === centimes && s.url);
+      if (autre?.url) return autre.url;
+    }
+    throw e;
+  }
   if (!session.url) throw new Error("Stripe n'a pas renvoyé d'adresse de paiement.");
   return session.url;
+}
+
+/**
+ * Dernière page de paiement créée pour la facture dans les 24 dernières
+ * heures (durée de vie d'une clé d'idempotence Stripe), quel que soit son état.
+ */
+async function dernierePageDeLaFacture(stripeAccountId: string, invoiceId: string): Promise<string | null> {
+  const depuis = Math.floor(Date.now() / 1000) - 24 * 3600;
+  let derniere: Stripe.Checkout.Session | null = null;
+  for await (const s of stripe.checkout.sessions.list({ created: { gte: depuis }, limit: 100 }, { stripeAccount: stripeAccountId })) {
+    if (s.metadata?.deviso_facture !== invoiceId) continue;
+    if (!derniere || s.created > derniere.created || (s.created === derniere.created && s.id > derniere.id)) derniere = s;
+  }
+  return derniere?.id ?? null;
 }
 
 /** Pages de paiement Deviso encore ouvertes sur ce compte (de cette facture si précisée). */
