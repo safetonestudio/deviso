@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
 import {
-  constaterSession, constaterFrais, constaterRemboursement, constaterLitige, constaterVersement, synchroniserCompte,
+  constaterSession, constaterFrais, constaterRemboursement, constaterLitige, constaterLitigeClos, constaterVersement, synchroniserCompte, compteDeconnecte, ErreurCarte,
 } from "@/lib/paiement-carte";
+import { cleReelle } from "@/lib/paiement-carte-regles";
 
 /**
  * Événements des comptes Stripe CONNECTÉS (ceux des utilisateurs), distincts du
@@ -28,6 +29,10 @@ export async function POST(req: NextRequest) {
   }
   const compte = event.account;
   if (!compte) return NextResponse.json({ recu: true, ignore: "sans compte connecté" });
+  // Le point d'arrivée réel reçoit aussi les événements de TEST des comptes
+  // connectés : ils ne sont jamais traités avec la clé réelle (et inversement).
+  // Sans ce tri, chacun finissait en 500 rejoué pendant trois jours.
+  if (Boolean(event.livemode) !== cleReelle()) return NextResponse.json({ recu: true, ignore: "autre monde" });
 
   try {
     switch (event.type) {
@@ -47,6 +52,12 @@ export async function POST(req: NextRequest) {
       case "charge.dispute.created":
         await constaterLitige(event.data.object as Stripe.Dispute, compte);
         break;
+      case "charge.dispute.closed":
+        await constaterLitigeClos(event.data.object as Stripe.Dispute, compte);
+        break;
+      case "account.application.deauthorized":
+        await compteDeconnecte(compte);
+        break;
       case "payout.paid":
       case "payout.failed":
       case "payout.canceled":
@@ -59,6 +70,9 @@ export async function POST(req: NextRequest) {
         break;
     }
   } catch (e) {
+    // Constat concurrent en cours (retour du client à la même seconde) : rien
+    // d'anormal, Stripe renverra l'événement, sans bruit dans le journal.
+    if (e instanceof ErreurCarte && e.code === "EN_COURS") return NextResponse.json({ error: "Constat en cours" }, { status: 503 });
     // 500 : Stripe réessaiera, et tous les traitements sont idempotents.
     console.error(`[webhooks/stripe-connect] ${event.type} ${event.id}`, e);
     return NextResponse.json({ error: "Traitement impossible" }, { status: 500 });

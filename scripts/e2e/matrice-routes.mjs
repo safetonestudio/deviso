@@ -39,6 +39,7 @@ import { openSession, anonymous, linkAsTeamMember, verifier, bilan, declarerEcar
 // (rien)  : route authentifiée ordinaire, soumise à toute la matrice.
 const CONTRAT = {
   "admin/beta": { externe: "administration, effets sur de vrais candidats" },
+  "admin/demo-comptes": { externe: "administration, remet à neuf les comptes de démonstration" },
   "annuaire/entreprises": {},
   "beta/activer": { public: "lien d'activation reçu par courriel" },
   "beta/candidature": { public: "formulaire de candidature de la vitrine" },
@@ -64,6 +65,8 @@ const CONTRAT = {
   "demo/end": { public: "idempotente sans session", externe: "supprime le compte de démonstration appelant" },
   "demo/heartbeat": {},
   "demo/start": { externe: "crée un compte, budget de 10/h", anonymeNonSonde: true },
+  "invoices/[id]/carte": {},
+  "regler/[jeton]": { public: "lien signé remis au client, aucune session Stripe sans facture payable" },
   "export/fec": {},
   "export/invoices-csv": {},
   "export/livre-recettes": {},
@@ -94,6 +97,9 @@ const CONTRAT = {
   "signalements/traiter": {},
   stats: {},
   "stripe/checkout": { externe: "Stripe" },
+  "stripe-connect/activer": { externe: "Stripe, crée un compte connecté" },
+  "stripe-connect/retour": { externe: "Stripe, retour d'inscription" },
+  "stripe-connect/reglages": {},
   "stripe/portal": { externe: "Stripe" },
   "superpdp/achats/[id]/retransmettre": { externe: "Super PDP" },
   "superpdp/achats/[id]": {},
@@ -129,6 +135,7 @@ const CONTRAT = {
   "urssaf/tdae": { externe: "URSSAF" },
   version: { public: "commit déployé" },
   "webhooks/stripe": { public: "signé par Stripe" },
+  "webhooks/stripe-connect": { public: "signé par Stripe (comptes connectés)" },
 };
 
 // ── Écarts connus (docs/qualite/revue-code-2026-12.md) ───────────────────────

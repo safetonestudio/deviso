@@ -105,6 +105,70 @@ import { verifier, bilan } from "./lib.mjs";
   verifier("frais hors classe 62 refusé", "erreur" in validerPlan({ fraisCarte: "706000" }));
   verifier("plan ancien (sans ces comptes) complété par défaut", (validerPlan({ banque: "512100" }) as { plan: typeof P }).plan.attenteCarte === "511200");
 
+  console.log("── Remboursement, double paiement : l'attente se solde ───────");
+  {
+    const { paiementPrincipal } = await import("@/lib/paiement-carte-export");
+    const pay = (id: string, montant: number, paye_le: string, extra = {}) => ({ id, invoice_id: "fA", montant, frais: 1.75, net: montant - 1.75, payout_id: null, verse_le: null, paye_le, rembourse_montant: 0, rembourse_le: null, ...extra });
+    const fA = { id: "fA", status: "paid", payment_mode: "carte", total_ttc: 100 };
+    const p1 = pay("p1", 100, "2026-06-01T10:00:00Z"), p2 = pay("p2", 100, "2026-06-01T10:05:00Z"), p0 = pay("p0", 90, "2026-05-31T10:00:00Z");
+    verifier("principal : premier paiement au montant exact", paiementPrincipal(fA, [p2, p0, p1])?.id === "p1");
+    verifier("principal : aucun si payée autrement (virement)", paiementPrincipal({ ...fA, payment_mode: "virement" }, [p1]) === null);
+    verifier("principal : aucun si la facture n'est pas payée", paiementPrincipal({ ...fA, status: "sent" }, [p1]) === null);
+    verifier("principal : aucun si aucun paiement au bon montant", paiementPrincipal(fA, [p0]) === null);
+    verifier("principal : montants en texte (numeric) comparés au centime", paiementPrincipal({ ...fA, total_ttc: "100.00" }, [{ ...p1, montant: "100.00" }])?.id === "p1");
+
+    // Scénario complet : F-9 (100 €) payée par carte (frais 1,75), le client
+    // paie une 2e fois (doublon, frais 1,75), le doublon est remboursé
+    // (100 €), puis Stripe verse : 100 - 1,75 + 100 - 1,75 - 100 = 96,50.
+    const f9 = { invoice_number: "F-9", issue_date: "2026-06-01", status: "paid", paid_at: "2026-06-01", payment_mode: "carte", total_ht: 100, total_ttc: 100, tva_rate: 0, items: [{ description: "x", quantity: 1, unit_price: 100, total: 100, tva_rate: 0 }], operation_category: "services", client_company: "Client Neuf", client_siren: "552100554", carte: { frais: 1.75, net: 98.25, payout_id: "po_9", verse_le: "2026-06-05T00:00:00Z" } };
+    const mouvements = [
+      { nature: "paiement_non_affecte" as const, date: "2026-06-01T10:05:00Z", montant: 100, frais: 1.75, ref: "F-9", client_company: "Client Neuf", client_siren: "552100554" },
+      { nature: "remboursement" as const, date: "2026-06-02T09:00:00Z", montant: 100, ref: "F-9", client_company: "Client Neuf", client_siren: "552100554" },
+      { payout_id: "po_9", montant: 96.5, arrive_le: "2026-06-05T00:00:00Z" },
+    ];
+    const e9 = ecrituresComptables([f9] as never, PLAN_PAR_DEFAUT, [], mouvements);
+    const s9 = (c: string) => Math.round(e9.flatMap((e) => e.lignes).filter((l) => l.compte === c).reduce((t, l) => t + l.debit - l.credit, 0) * 100) / 100;
+    verifier("double paiement + remboursement + versement : chaque écriture équilibrée", e9.every((e) => Math.abs(e.lignes.reduce((t, l) => t + l.debit - l.credit, 0)) < 0.005));
+    verifier("compte d'attente 511200 soldé à zéro", s9(P.attenteCarte) === 0, String(s9(P.attenteCarte)));
+    verifier("client soldé (doublon reçu puis rendu)", s9(P.clients) === 0, String(s9(P.clients)));
+    verifier("banque = versement exact 96,50", s9(P.banque) === 96.5);
+    verifier("frais des deux paiements en charge (3,50)", s9(P.fraisCarte) === 3.5);
+    verifier("doublon : écriture « Paiement carte non affecte » au client", e9.some((e) => e.lib === "Paiement carte non affecte F-9" && e.lignes.some((l) => l.compte === P.clients && l.credit === 100)));
+    verifier("remboursement daté du jour du remboursement", e9.find((e) => e.lib === "Remboursement carte F-9")?.date === "20260602");
+
+    // Remboursement total de la facture, corrigée ensuite par un avoir :
+    // le client et l'attente se soldent, le CA est annulé.
+    const av9 = { ...f9, invoice_number: "AV-9", invoice_type: "avoir", type_code: "381", status: "sent", payment_mode: null, carte: null, issue_date: "2026-06-03" };
+    const eAv = ecrituresComptables([f9, av9] as never, PLAN_PAR_DEFAUT, [], [
+      { nature: "remboursement" as const, date: "2026-06-03T09:00:00Z", montant: 100, ref: "F-9", client_company: "Client Neuf", client_siren: "552100554" },
+    ]);
+    const sAv = (c: string) => Math.round(eAv.flatMap((e) => e.lignes).filter((l) => l.compte === c).reduce((t, l) => t + l.debit - l.credit, 0) * 100) / 100;
+    verifier("remboursement + avoir : client soldé", sAv(P.clients) === 0, String(sAv(P.clients)));
+    verifier("remboursement + avoir : attente = - frais (Stripe les garde)", sAv(P.attenteCarte) === -1.75 + 0, String(sAv(P.attenteCarte)));
+    verifier("remboursement + avoir : chiffre d'affaires annulé", sAv(P.ventesServices) === 0);
+  }
+
+  console.log("── Ni deux fois, ni au-delà de ce que Stripe accepte ─────────");
+  verifier("paiement carte déjà reçu : plus proposée (raison deja_payee_carte)", (ok({ deja_payee_carte: true }, {}) as { raison?: string }).raison === "deja_payee_carte");
+  verifier("999 999,99 € : proposée", ok({ total_ttc: 999999.99 }, {}).ok === true);
+  verifier("1 000 000 € : refusée (maximum Stripe)", ok({ total_ttc: 1000000 }, {}).ok === false);
+  verifier("0,50 € : proposée ; 0,49 € : non", ok({ total_ttc: 0.5 }, {}).ok === true && ok({ total_ttc: 0.49 }, {}).ok === false);
+  verifier("montant en texte « 1200.00 » : proposée", ok({ total_ttc: "1200.00" }, {}).ok === true);
+  verifier("annulée / payée / brouillon : non", ["cancelled", "paid", "draft", "overdue"].every((st) => ok({ status: st }, {}).ok === false));
+  verifier("centimes : 0,1 + 0,2 = 30 centimes, « 19.99 » = 1999, 1234567.89 exact", R.enCentimes(0.1 + 0.2) === 30 && R.enCentimes("19.99") === 1999 && R.enCentimes("1234567.89") === 123456789);
+  {
+    // Avoir remboursé par carte dans Stripe : sortie du compte d'attente.
+    const fC = { invoice_number: "F-C", issue_date: "2026-07-01", status: "paid", paid_at: "2026-07-01", payment_mode: "carte", total_ht: 50, total_ttc: 50, tva_rate: 0, items: [{ description: "x", quantity: 1, unit_price: 50, total: 50, tva_rate: 0 }], operation_category: "services", client_company: "C", client_siren: "552100554", carte: { frais: 1, net: 49, payout_id: null, verse_le: null } };
+    const avC = { ...fC, invoice_number: "AV-C", invoice_type: "avoir", type_code: "381", carte: null, rembourse_par_carte: true, paid_at: "2026-07-02" };
+    const eC = ecrituresComptables([fC, avC] as never, PLAN_PAR_DEFAUT);
+    const sC = (c: string) => Math.round(eC.flatMap((e) => e.lignes).filter((l) => l.compte === c).reduce((t, l) => t + l.debit - l.credit, 0) * 100) / 100;
+    verifier("avoir remboursé par carte : aucune ligne de banque", sC(P.banque) === 0, String(sC(P.banque)));
+    verifier("avoir remboursé par carte : attente = - frais, client soldé", sC(P.attenteCarte) === -1 && sC(P.clients) === 0, `${sC(P.attenteCarte)} ${sC(P.clients)}`);
+    const avPaypal = { ...avC, rembourse_par_carte: false };
+    const eP = ecrituresComptables([{ ...fC, carte: null, payment_mode: "carte" }, avPaypal] as never, PLAN_PAR_DEFAUT);
+    verifier("avoir « carte / en ligne » sans remboursement Stripe (PayPal) : banque, comme avant", eP.some((e) => e.lib === "Remboursement AV-C" && e.lignes.some((l) => l.compte === P.banque)));
+  }
+
   console.log("── Frais annoncés ─────────────────────────────────────────────");
   verifier("1 000 € particulier : 15,25 €", fraisEstimes(1000, "particulier") === 15.25);
   verifier("1 000 € professionnelle : 28,25 €", fraisEstimes(1000, "professionnelle") === 28.25);

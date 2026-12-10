@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerActe } from "@/lib/droits";
-import { avoirEmisSur, compteDeLEspace, lienCarte } from "@/lib/paiement-carte";
+import { avoirEmisSur, compteDeLEspace, dejaPayeeParCarte, fermerSessionsOuvertes, lienCarte } from "@/lib/paiement-carte";
 import { carteProposee } from "@/lib/paiement-carte-regles";
 
 type Params = { params: Promise<{ id: string }> };
@@ -37,7 +37,11 @@ export async function GET(_req: NextRequest, { params }: Params) {
       .eq("invoice_id", id)
       .order("paye_le", { ascending: true }),
   ]);
-  const proposee = carteProposee({ ...facture, avoir_emis: compte ? await avoirEmisSur(id) : false }, compte);
+  const proposee = carteProposee({
+    ...facture,
+    avoir_emis: compte ? await avoirEmisSur(id) : false,
+    deja_payee_carte: compte ? await dejaPayeeParCarte(id, facture.total_ttc) : false,
+  }, compte);
   return NextResponse.json({
     compte_actif: Boolean(compte?.charges_enabled),
     carte_retiree: Boolean(facture.carte_retiree),
@@ -74,5 +78,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     .maybeSingle();
   if (error) return NextResponse.json({ error: "ECRITURE", message: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ error: "Facture introuvable" }, { status: 404 });
+  // Carte retirée : les pages de paiement déjà ouvertes ferment aussi.
+  if (data.carte_retiree) await fermerSessionsOuvertes(workspaceId, id);
   return NextResponse.json({ carte_retiree: data.carte_retiree });
 }

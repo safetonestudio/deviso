@@ -1,3 +1,4 @@
+import { fermerSessionsOuvertes } from "@/lib/paiement-carte";
 import { ventilationTva } from "@/lib/tva";
 import { lireCorps, corpsInvalide } from "@/lib/corps-requete";
 import { controlerLignes, totalLigne } from "@/lib/lignes-document";
@@ -328,6 +329,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   // reste la source de vérité sur le paiement même si la Plateforme Agréée est
   // momentanément muette. L'utilisateur ne doit pas voir sa facture « non
   // payée » pour une raison qui ne le concerne pas.
+  // Paiement par carte : une facture qui cesse d'être « envoyée » (payée par
+  // un autre moyen, annulée) n'est plus payable ; un avoir émis annule la
+  // facture qu'il corrige. Les pages de paiement Stripe encore ouvertes sont
+  // fermées, sinon le client pouvait encore payer pendant 31 minutes.
+  if (current?.status === "sent" && data.status !== "sent") {
+    await fermerSessionsOuvertes(workspaceId, id);
+  }
+  if (data.invoice_type === "avoir" && data.linked_invoice_id && current?.status === "draft" && data.status !== "draft") {
+    await fermerSessionsOuvertes(workspaceId, data.linked_invoice_id);
+  }
+
   let facture = data;
   if (body.status === "paid" && current?.status !== "paid") {
     if (facture?.superpdp_invoice_id && !facture.superpdp_encaisse_at) {

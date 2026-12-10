@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { joindrePaiementsCarte, versementsCarteDeLAnnee } from "@/lib/paiement-carte-export";
+import { joindrePaiementsCarte, mouvementsCarteDeLAnnee } from "@/lib/paiement-carte-export";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dossiersDuCabinet } from "@/lib/cabinet-acces";
@@ -92,7 +92,7 @@ async function exporter(req: NextRequest) {
     // Page par page, comme les achats : au-delà de 1 000 lignes PostgREST
     // tronque sans prévenir, et le FEC resterait équilibré, donc muet.
     let invoices: Invoice[];
-    let versementsCarte: Awaited<ReturnType<typeof versementsCarteDeLAnnee>> = [];
+    let versementsCarte: Awaited<ReturnType<typeof mouvementsCarteDeLAnnee>> = [];
     try {
       invoices = await toutLire<Invoice>((de, a) => {
         let q = admin
@@ -106,7 +106,7 @@ async function exporter(req: NextRequest) {
       });
       // Paiements par carte : compte d'attente, frais, versement.
       invoices = await joindrePaiementsCarte(admin, invoices);
-      if (ecritures) versementsCarte = await versementsCarteDeLAnnee(admin, ownerId, year);
+      if (ecritures) versementsCarte = await mouvementsCarteDeLAnnee(admin, ownerId, year);
     } catch (e) {
       return NextResponse.json({ error: (e as Error).message }, { status: 500 });
     }

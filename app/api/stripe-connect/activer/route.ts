@@ -23,7 +23,7 @@ async function lien(): Promise<{ url: string } | NextResponse> {
   const refus = exigerTitulaire(user.id, workspaceId);
   if (refus) return refus;
   // Clé réelle seulement : avec la clé de test, la démo sert à la traversée.
-  if (cleReelle() && (await estEspaceDemo(user.id))) {
+  if (cleReelle() && (await estEspaceDemo(workspaceId))) {
     return NextResponse.json({ error: "DEMO", message: "Le paiement par carte ne s'active pas sur un compte de démonstration." }, { status: 403 });
   }
   try {

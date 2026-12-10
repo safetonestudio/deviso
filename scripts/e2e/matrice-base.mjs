@@ -62,6 +62,11 @@ const ATTENDU = {
   service_catalog: ESPACE,
   proposal_templates: { t: "SIU", m: "SI", c: "S", e: "", a: "" },
   superpdp_invoices: { t: "S", m: "S", c: "S", e: "", a: "" },
+  // Paiement par carte (migration 20261209) : lecture par l'espace, écriture
+  // par le serveur seul (constats Stripe, réglages contrôlés par la route).
+  stripe_comptes_connectes: { t: "S", m: "S", c: "S", e: "", a: "" },
+  paiements_carte: { t: "S", m: "S", c: "S", e: "", a: "" },
+  versements_carte: { t: "S", m: "S", c: "S", e: "", a: "" },
   team_members: { t: "S", m: "S", c: "S", e: "", a: "" },
   // I du titulaire : sa propre ligne existe déjà, l'insertion franchit la RLS
   // et bute sur la clé primaire, c'est le comportement voulu.

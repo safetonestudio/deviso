@@ -43,6 +43,11 @@ export interface FactureExport {
    * frais Stripe sont une charge, et le versement en banque solde l'attente.
    */
   carte?: PaiementCarteExport | null;
+  /**
+   * Avoir regle « par carte » dont la facture d'origine a ete remboursee dans
+   * Stripe : le remboursement sort du compte d'attente, pas de la banque.
+   */
+  rembourse_par_carte?: boolean | null;
 }
 
 export interface PaiementCarteExport {
@@ -64,6 +69,36 @@ export interface VersementCarteExport {
   montant: number;
   /** Date d'arrivee en banque (ISO). */
   arrive_le: string;
+}
+
+/**
+ * Mouvement par carte qui n'est pas le reglement d'une facture (revue du
+ * 10/12) : sans lui, l'argent entre ou sort du solde Stripe sans ecriture et
+ * le compte d'attente ne se solde jamais au versement.
+ *  - `paiement_non_affecte` : paiement recu qui n'a pas regle la facture
+ *    (double paiement, montant different, facture annulee) ; le client a un
+ *    credit chez l'utilisateur jusqu'au remboursement ;
+ *  - `remboursement` : remboursement fait dans Stripe, sort du solde Stripe.
+ */
+export interface MouvementCarteExport {
+  nature: "paiement_non_affecte" | "remboursement";
+  /** Date du paiement ou du remboursement (ISO). */
+  date: string;
+  montant: number;
+  /** Frais Stripe d'un paiement non affecte. */
+  frais?: number | null;
+  /** Numero de la facture concernee. */
+  ref: string;
+  client_company?: string | null;
+  client_name?: string | null;
+  client_siren?: string | null;
+}
+
+export type MouvementOuVersementCarte = VersementCarteExport | MouvementCarteExport;
+
+function libelleClient(inv: { client_company?: string | null; client_name?: string | null }): string {
+  return (inv.client_company || inv.client_name || "CLIENT")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 17);
 }
 
 /**
@@ -339,7 +374,7 @@ export function ecrituresComptables(
   invoices: FactureExport[],
   plan: PlanComptesFec = PLAN_PAR_DEFAUT,
   achats: AchatExport[] = [],
-  versementsCarte: VersementCarteExport[] = [],
+  versementsCarte: MouvementOuVersementCarte[] = [],
 ): EcritureComptable[] {
 
   const ecritures: Ecriture[] = [];
@@ -414,9 +449,12 @@ export function ecrituresComptables(
       // net des frais. Ecrire 512 ici ferait une ligne de banque introuvable
       // sur le releve et oublierait les frais.
       const carte = !avoir && inv.carte ? inv.carte : null;
+      // Avoir rembourse PAR CARTE (dans Stripe) : l'argent sort du solde
+      // Stripe (compte d'attente), pas de la banque.
+      const avoirCarte = avoir && Boolean(inv.rembourse_par_carte);
       const lignesBanque: Ligne[] = [
         // Un avoir rembourse sort de la banque, il n'y entre pas.
-        carte
+        carte || avoirCarte
           ? { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", ...sens(ttc, true) }
           : { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", ...sens(ttc, true) },
         { compte: plan.clients, compteLib: "Clients", auxNum: cCode, auxLib: clientLib, ...sens(ttc, false), lettrage: lettre, dateLet: payDate, rangLettrage: rang, siren: inv.client_siren, tiers: "client" },
@@ -451,6 +489,39 @@ export function ecrituresComptables(
   // Deviso). La ligne de banque se retrouve telle quelle sur le releve.
   let k = 0;
   for (const v of versementsCarte) {
+    if ("nature" in v) {
+      const montant = arrondi2(v.montant);
+      if (montant <= 0) continue;
+      const clientLib = libelleClient(v);
+      const client = { compte: plan.clients, compteLib: "Clients", auxNum: clientCode(v.client_siren, clientLib), auxLib: clientLib, siren: v.client_siren, tiers: "client" as const };
+      const attente = { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "" };
+      const date = fecDate(v.date);
+      if (v.nature === "paiement_non_affecte") {
+        ecritures.push({
+          journal: plan.journalBanque, journalLib: "Banque", date, ref: v.ref, lib: `Paiement carte non affecte ${v.ref}`, nature: "reglement",
+          lignes: [{ ...attente, debit: montant, credit: 0 }, { ...client, debit: 0, credit: montant }],
+          ordre: invoices.length * 2 + k++,
+        });
+        const frais = arrondi2(v.frais ?? 0);
+        if (frais > 0) {
+          ecritures.push({
+            journal: plan.journalBanque, journalLib: "Banque", date, ref: v.ref, lib: `Frais carte ${v.ref}`, nature: "reglement",
+            lignes: [
+              { compte: plan.fraisCarte, compteLib: "Frais paiements carte", auxNum: "", auxLib: "", debit: frais, credit: 0 },
+              { ...attente, debit: 0, credit: frais },
+            ],
+            ordre: invoices.length * 2 + k++,
+          });
+        }
+      } else {
+        ecritures.push({
+          journal: plan.journalBanque, journalLib: "Banque", date, ref: v.ref, lib: `Remboursement carte ${v.ref}`, nature: "reglement",
+          lignes: [{ ...client, debit: montant, credit: 0 }, { ...attente, debit: 0, credit: montant }],
+          ordre: invoices.length * 2 + k++,
+        });
+      }
+      continue;
+    }
     const montant = arrondi2(v.montant);
     if (montant <= 0) continue;
     ecritures.push({
@@ -609,7 +680,7 @@ export function ecrituresComptables(
  * Contenu du FEC (separateur tabulation, fin de ligne CRLF), conforme a
  * l'article A47 A-1 du LPF : voir ecrituresComptables pour le detail.
  */
-export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLAN_PAR_DEFAUT, achats: AchatExport[] = [], versementsCarte: VersementCarteExport[] = []): string {
+export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLAN_PAR_DEFAUT, achats: AchatExport[] = [], versementsCarte: MouvementOuVersementCarte[] = []): string {
   const COLS = [
     "JournalCode", "JournalLib", "EcritureNum", "EcritureDate",
     "CompteNum", "CompteLib", "CompAuxNum", "CompAuxLib",

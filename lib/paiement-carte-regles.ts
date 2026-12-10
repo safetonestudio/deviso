@@ -24,6 +24,8 @@ export type FactureCarte = {
   carte_retiree?: boolean | null;
   /** Un avoir (non brouillon) annule tout ou partie de cette facture. */
   avoir_emis?: boolean | null;
+  /** Un paiement par carte au montant de la facture, non remboursé, est déjà reçu. */
+  deja_payee_carte?: boolean | null;
 };
 
 /** Vrai si la clé Stripe en service est une clé réelle. */
@@ -46,6 +48,7 @@ export type RaisonSansCarte =
   | "avoir"
   | "annulee_par_avoir"
   | "montant_nul"
+  | "deja_payee_carte"
   | "au_dela_du_plafond";
 
 /**
@@ -70,9 +73,14 @@ export function carteProposee(
   // déclarerait l'encaissement d'une facture annulée (revue du 09/12).
   if (facture.avoir_emis) return { ok: false, raison: "annulee_par_avoir" };
   if (facture.status !== "sent") return { ok: false, raison: "pas_envoyee" };
+  // Un paiement par carte est déjà reçu (facture pas encore relue « payée »,
+  // ou repassée « envoyée » à la main) : ni bouton, ni lien dans un courriel,
+  // ni relance avec la carte. Le client ne paie pas deux fois.
+  if (facture.deja_payee_carte) return { ok: false, raison: "deja_payee_carte" };
   const ttc = Number(facture.total_ttc ?? 0);
-  // Stripe refuse moins de 0,50 € en euros.
+  // Stripe refuse moins de 0,50 € en euros, et plus de 999 999,99 €.
   if (!(enCentimes(ttc) >= 50)) return { ok: false, raison: "montant_nul" };
+  if (enCentimes(ttc) > 99_999_999) return { ok: false, raison: "au_dela_du_plafond" };
   const plafond = compte.carte_plafond === null ? null : Number(compte.carte_plafond);
   if (plafond !== null && ttc > plafond) return { ok: false, raison: "au_dela_du_plafond" };
   return { ok: true };

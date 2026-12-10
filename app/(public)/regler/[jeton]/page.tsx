@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CreditCard, CheckCircle2, AlertCircle } from "lucide-react";
 import { lireJetonCarte, carteProposee } from "@/lib/paiement-carte-regles";
-import { compteDeLEspace, constaterSession, facturePourPaiement } from "@/lib/paiement-carte";
+import { compteDeLEspace, constaterSession, facturePourPaiement, ErreurCarte } from "@/lib/paiement-carte";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Régler une facture", robots: { index: false, follow: false } };
@@ -40,19 +40,29 @@ export default async function ReglerPage({ params, searchParams }: Props) {
   const compte = await compteDeLEspace(facture.user_id);
 
   let retourEnAttente = false;
+  // Paiement de CETTE facture confirmé par Stripe à ce retour : le client voit
+  // « paiement reçu » même si la facture n'est pas encore relue « payée »
+  // (constat concurrent en cours). Sans cela, il revoyait le bouton « Payer »
+  // et pouvait payer une seconde fois (revue du 10/12).
+  let paiementRecu = false;
   if (session && /^cs_[A-Za-z0-9_]+$/.test(session) && compte) {
     try {
       const r = await constaterSession(session, compte.stripe_account_id, invoiceId);
-      if (!r.ok && r.raison === "non_payee") retourEnAttente = true;
+      if (r.ok) paiementRecu = true;
+      else if (r.raison === "non_payee") retourEnAttente = true;
     } catch (e) {
-      console.error("[regler] constat au retour", e);
-      retourEnAttente = true;
+      // Constat concurrent en cours : Stripe a confirmé le paiement.
+      if (e instanceof ErreurCarte && e.code === "EN_COURS") paiementRecu = true;
+      else {
+        console.error("[regler] constat au retour", e);
+        retourEnAttente = true;
+      }
     }
     facture = (await facturePourPaiement(invoiceId)) ?? facture;
   }
 
   const vendeur = facture.seller_company || facture.seller_name || "Votre prestataire";
-  const payee = facture.status === "paid";
+  const payee = facture.status === "paid" || paiementRecu;
   const proposee = carteProposee(facture, compte);
 
   return (
@@ -74,7 +84,7 @@ export default async function ReglerPage({ params, searchParams }: Props) {
             <div>
               <p className="font-medium text-ink">Facture réglée</p>
               <p className="text-sm text-gray-400 mt-0.5">
-                {session ? "Merci, votre paiement a bien été reçu. Un reçu vous est envoyé par Stripe." : "Aucun paiement n'est attendu."}
+                {paiementRecu ? "Merci, votre paiement a bien été reçu. Un reçu vous est envoyé par Stripe." : "Aucun paiement n'est attendu."}
               </p>
             </div>
           </div>
@@ -101,7 +111,7 @@ export default async function ReglerPage({ params, searchParams }: Props) {
           </form>
         ) : (
           <p className="text-sm text-gray-400">
-            {erreur && MESSAGES_ERREUR[erreur] ? MESSAGES_ERREUR[erreur] : "Le paiement par carte n'est pas proposé pour cette facture. Les modalités de paiement figurent sur la facture."}
+            {proposee.raison === "deja_payee_carte" ? "Un paiement par carte a déjà été reçu pour cette facture." : erreur && MESSAGES_ERREUR[erreur] ? MESSAGES_ERREUR[erreur] : "Le paiement par carte n'est pas proposé pour cette facture. Les modalités de paiement figurent sur la facture."}
           </p>
         )}
       </div>

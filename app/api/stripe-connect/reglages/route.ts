@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceUserId } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
-import { compteDeLEspace } from "@/lib/paiement-carte";
+import { compteDeLEspace, fermerSessionsOuvertes } from "@/lib/paiement-carte";
 import { cleReelle } from "@/lib/paiement-carte-regles";
 
 /**
@@ -63,9 +63,13 @@ export async function PATCH(req: NextRequest) {
     .from("stripe_comptes_connectes")
     .update(maj)
     .eq("user_id", c.workspaceId)
+    .eq("livemode", cleReelle())
     .select("carte_active, carte_plafond")
     .maybeSingle();
   if (error) return NextResponse.json({ error: "ECRITURE", message: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ error: "PAS_DE_COMPTE", message: "Activez d'abord le paiement par carte." }, { status: 404 });
+  // Carte désactivée ou plafond posé : les pages de paiement ouvertes ferment
+  // (le client en rouvre une si la facture reste payable par carte).
+  if (data.carte_active === false || "carte_plafond" in body) await fermerSessionsOuvertes(c.workspaceId);
   return NextResponse.json({ carte_active: data.carte_active, carte_plafond: data.carte_plafond === null ? null : Number(data.carte_plafond) });
 }

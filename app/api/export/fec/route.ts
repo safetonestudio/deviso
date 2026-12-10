@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { joindrePaiementsCarte, versementsCarteDeLAnnee } from "@/lib/paiement-carte-export";
+import { joindrePaiementsCarte, mouvementsCarteDeLAnnee } from "@/lib/paiement-carte-export";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
     );
     // Paiements par carte : compte d'attente, frais, versement.
     invoices = await joindrePaiementsCarte(supabase, invoices);
-    versementsCarte = await versementsCarteDeLAnnee(supabase, workspaceId, year);
+    versementsCarte = await mouvementsCarteDeLAnnee(supabase, workspaceId, year);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

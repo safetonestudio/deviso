@@ -12,7 +12,7 @@ import { exigerActe } from "@/lib/droits";
 import { piedDePageMarque } from "@/lib/emails/branding";
 import { euros } from "@/lib/format";
 import { codePaiementFacture } from "@/lib/reference-paiement";
-import { lienCarteSiProposee } from "@/lib/paiement-carte";
+import { lienCarteSiProposee, fermerSessionsOuvertes } from "@/lib/paiement-carte";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -245,6 +245,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
 
   const { data: envoyee } = await supabase.from("invoices").update({ status: "sent" }).eq("id", id).eq("status", "draft").select().maybeSingle();
+  // Un avoir émis annule la facture qu'il corrige : ses pages de paiement par
+  // carte encore ouvertes ferment.
+  if (envoyee && estAvoir && envoyee.linked_invoice_id) await fermerSessionsOuvertes(workspaceId, envoyee.linked_invoice_id);
 
   return NextResponse.json({ success: true, invoice: envoyee ?? invoice });
 }
