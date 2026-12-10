@@ -124,8 +124,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   // Lien de paiement : priorité au lien du profil, fallback sur l'ancien lien Stripe de la facture
   const paymentLinkForEmail = (paymentMethod === "link" || paymentMethod === "both") ? profilePaymentLink : null;
   // Paiement par carte (Stripe Connect, compte de l'utilisateur) : s'il est
-  // proposé pour cette facture, son bouton remplace le lien externe, qui ne
-  // dit pas à Deviso que le client a payé. La facture est encore brouillon au
+  // proposé pour cette facture, son bouton passe en premier ; le lien externe
+  // choisi par l'utilisateur (PayPal, SumUp…) reste proposé en dessous, en
+  // second, il ne disparaît jamais du courriel. La facture est encore brouillon au
   // moment de l'envoi : on la juge telle qu'elle sera, envoyée.
   const lienCarte = estAvoir ? null : await lienCarteSiProposee(workspaceId, {
     ...invoice,
@@ -177,7 +178,10 @@ export async function POST(req: NextRequest, { params }: Params) {
                 Payer par carte &rarr;
               </a>
             </td></tr>
-          </table>` : ""}
+          </table>${paymentLinkForEmail ? `
+          <p style="margin:-12px 0 24px;font-size:13px;color:#64748b;text-align:center;">
+            Autre moyen de paiement : <a href="${paymentLinkForEmail}" style="color:${brand};font-weight:600;">payer en ligne</a>
+          </p>` : ""}` : ""}
           ${paymentLinkForEmail && !estAvoir && !lienCarte ? `
           <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
             <tr><td align="center">

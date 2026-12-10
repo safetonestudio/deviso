@@ -72,8 +72,11 @@ export async function POST(req: NextRequest, { params }: Params) {
   const borderColor = reminderNum >= 3 ? "#dc2626" : reminderNum === 2 ? "#d97706" : "#4f46e5";
   const btnColor = reminderNum >= 3 ? "#dc2626" : "#4f46e5";
 
-  // Le lien carte (constaté par Deviso) passe avant le lien externe.
-  const lienPaiement = (await lienCarteSiProposee(workspaceId, invoice)) ?? invoice.payment_link_url;
+  // Le lien carte (constaté par Deviso) passe en premier ; le lien externe
+  // reste proposé en second, il ne disparaît pas.
+  const lienCarte = await lienCarteSiProposee(workspaceId, invoice);
+  const lienPaiement = lienCarte ?? invoice.payment_link_url;
+  const lienSecond = lienCarte && invoice.payment_link_url ? invoice.payment_link_url : null;
   const html = `<!DOCTYPE html>
 <html lang="fr">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
@@ -112,7 +115,10 @@ export async function POST(req: NextRequest, { params }: Params) {
                 Payer maintenant &rarr;
               </a>
             </td></tr>
-          </table>` : ""}
+          </table>` : ""}${lienSecond ? `
+          <p style="margin:-8px 0 20px;font-size:13px;color:#64748b;text-align:center;">
+            Autre moyen de paiement : <a href="${lienSecond}" style="color:${btnColor};font-weight:600;">payer en ligne</a>
+          </p>` : ""}
           <p style="margin:0;font-size:13px;color:#94a3b8;text-align:center;">En cas de paiement déjà effectué, ignorez ce message.</p>
         </td></tr>
         ${piedDePageMarque(senderProfile?.plan, "Envoyé via")

@@ -116,8 +116,9 @@ export async function relancesDues(
 
     const html = buildInvoiceReminderEmail({
       clientName, senderName, invoiceNumber: invoice.invoice_number,
-      // Le lien carte (constaté par Deviso) passe avant le lien externe.
-      amount, daysOverdue, paymentLinkUrl: (await lienCarteSiProposee(invoice.user_id, invoice)) ?? invoice.payment_link_url,
+      // Le lien carte (constaté par Deviso) passe en premier ; le lien externe
+      // reste proposé en second, il ne disparaît pas.
+      amount, daysOverdue, ...(await liensRelance(invoice.user_id, invoice)),
       reminderNum, urgency,
       customMessage: profile.plan !== "free" ? profile.reminder_message : null,
       plan: profile.plan,
@@ -252,9 +253,20 @@ function buildProposalReminderEmail({ clientName, senderName, proposalTitle, amo
 </html>`;
 }
 
-function buildInvoiceReminderEmail({ clientName, senderName, invoiceNumber, amount, daysOverdue, paymentLinkUrl, reminderNum, urgency, customMessage, plan }: {
+async function liensRelance(
+  workspaceId: string,
+  invoice: Parameters<typeof lienCarteSiProposee>[1] & { payment_link_url: string | null },
+): Promise<{ paymentLinkUrl: string | null; lienSecond: string | null }> {
+  const carte = await lienCarteSiProposee(workspaceId, invoice);
+  return {
+    paymentLinkUrl: carte ?? invoice.payment_link_url,
+    lienSecond: carte && invoice.payment_link_url ? invoice.payment_link_url : null,
+  };
+}
+
+function buildInvoiceReminderEmail({ clientName, senderName, invoiceNumber, amount, daysOverdue, paymentLinkUrl, lienSecond = null, reminderNum, urgency, customMessage, plan }: {
   clientName: string; senderName: string; invoiceNumber: string; amount: string;
-  daysOverdue: number; paymentLinkUrl: string | null; reminderNum: number; urgency: string;
+  daysOverdue: number; paymentLinkUrl: string | null; lienSecond?: string | null; reminderNum: number; urgency: string;
   customMessage: string | null; plan: string | null;
 }) {
   const borderColor = reminderNum >= 3 ? "#dc2626" : reminderNum === 2 ? "#d97706" : "#4f46e5";
@@ -296,7 +308,10 @@ function buildInvoiceReminderEmail({ clientName, senderName, invoiceNumber, amou
                 Payer maintenant &rarr;
               </a>
             </td></tr>
-          </table>` : ""}
+          </table>` : ""}${lienSecond ? `
+          <p style="margin:-8px 0 20px;font-size:13px;color:#64748b;text-align:center;">
+            Autre moyen de paiement : <a href="${lienSecond}" style="color:${btnColor};font-weight:600;">payer en ligne</a>
+          </p>` : ""}
           <p style="margin:0;font-size:13px;color:#94a3b8;text-align:center;">
             En cas de paiement déjà effectué, veuillez ignorer ce message. Merci.
           </p>
