@@ -132,6 +132,11 @@ export function periodeAnnee(annee: string | number): PeriodeExercice {
 /** Statuts qui entrent dans le FEC : une facture emise, payee ou non. */
 export const STATUTS_FEC = ["sent", "paid"] as const;
 
+/** Facture d'acompte EMISE (type 386, ou invoice_type « acompte »). */
+export function estAcompteVente(inv: Pick<FactureExport, "invoice_type" | "type_code">): boolean {
+  return inv.invoice_type === "acompte" || inv.type_code === "386";
+}
+
 export function estAvoir(inv: Pick<FactureExport, "invoice_type" | "type_code">): boolean {
   return inv.invoice_type === "avoir" || inv.type_code === "381";
 }
@@ -161,11 +166,16 @@ function amt(n: number): string {
 function clientCode(siren: string | null | undefined, nomNormalise: string): string {
   const chiffres = (siren ?? "").replace(/\D/g, "");
   if (chiffres.length === 9 || chiffres.length === 14) return `C${chiffres.slice(0, 9)}`;
+  // Empreinte complete sur 32 bits, en base 36 (7 caracteres, 8 avec le
+  // « C », ce que Quadra accepte). Jusqu'au 11/12/2026 elle etait ramenee a
+  // 5 chiffres : sur 500 noms de particuliers, 3 paires partageaient un
+  // compte (« Paul Richard » et « Lea Richard »). Deux homonymes parfaits
+  // restent sur le meme compte : sans SIREN, le nom est tout ce qu'on a.
   let h = 0;
   for (let i = 0; i < nomNormalise.length; i++) {
     h = (h * 31 + nomNormalise.charCodeAt(i)) >>> 0;
   }
-  return `C${String(h % 100000).padStart(5, "0")}`;
+  return `C${h.toString(36).toUpperCase().padStart(7, "0")}`;
 }
 
 /**
@@ -189,10 +199,27 @@ const texteSur = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim();
 const libelleTiers = (nom: string) =>
   nom.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 17);
 
-/** Code de lettrage : AAA, AAB, ... (trois lettres, 17 576 codes par fichier). */
+/** Code de lettrage : AAA, AAB, ... (trois lettres, 17 576 codes). */
 function codeLettrage(n: number): string {
   const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   return a[Math.floor(n / 676) % 26] + a[Math.floor(n / 26) % 26] + a[n % 26];
+}
+
+/**
+ * Rang de lettrage STABLE d'un document, tire de son numero (11/12/2026).
+ * Avant, le rang suivait l'ordre dans le fichier : chaque export recommencait
+ * a « AAA », et un cabinet qui importe mois par mois lettrait ensemble des
+ * factures sans rapport. Facture AAAA-NNN : rang NNN ; avoir AC-AAAA-NNN :
+ * 10 000 + NNN (sa serie a ses propres numeros). Les numeros recommencent
+ * chaque annee, mais une facture et son reglement d'annees differentes ne sont
+ * jamais lettres dans le meme fichier (ecrituresComptables). Numero illisible
+ * ou trop grand : null, un code de repli sur quatre lettres est pris.
+ */
+function rangLettrageStable(ref: string, avoir: boolean): number | null {
+  const m = ref.match(/(\d+)\s*$/);
+  if (!m) return null;
+  const n = Number(m[1]) + (avoir || /^AC-/i.test(ref) ? 10_000 : 0);
+  return n < 17_576 ? n : null;
 }
 
 /**
@@ -204,6 +231,9 @@ function codeLettrage(n: number): string {
  * operations mixtes : TVA exigible a la facturation, directement en 44571.
  */
 function tvaSurEncaissements(inv: FactureExport): boolean {
+  // Acompte : biens et facture mixte a l'encaissement (CGI 269-2-a) ;
+  // prestations, comme toujours, sauf option pour les debits.
+  if (estAcompteVente(inv) && (inv.operation_category === "goods" || inv.operation_category === "mixed")) return true;
   const services = inv.operation_category !== "goods" && inv.operation_category !== "mixed";
   return services && !inv.payment_on_debit;
 }
@@ -241,9 +271,17 @@ export function ventilationParNature(inv: FactureExport): VentilationNature {
   const cat = inv.operation_category;
 
   // Nature et exigibilite de chaque ligne.
+  const acompte = estAcompteVente(inv);
   const parts = lignes.map((l) => {
     const total = arrondi2(Number(l.total) || 0);
     const taux = tauxLigne(l, inv.tva_rate);
+    // Facture d'acompte : la TVA est exigible a l'encaissement de l'acompte,
+    // pour des biens comme pour des prestations (CGI 269-2-a, depuis le
+    // 01/01/2023), sauf option pour les debits sur des prestations.
+    if (acompte) {
+      const biens = estNatureLigne(l.nature) ? l.nature === "goods" : cat === "goods";
+      return { total, taux, biens, attente: biens || !debits };
+    }
     if (estNatureLigne(l.nature)) {
       const biens = l.nature === "goods";
       return { total, taux, biens, attente: !biens && !debits };
@@ -363,8 +401,9 @@ export function ecrituresComptables(
     // exercice ; un reglement d'une facture d'un exercice precedent se lettre
     // chez le cabinet, avec l'ecriture qu'il a deja.
     const lettrer = venteDans && reglementDans;
-    const rang = nLettrage;
-    const lettre = lettrer ? codeLettrage(nLettrage++) : undefined;
+    const stable = rangLettrageStable(ref, avoir);
+    const rang = stable ?? undefined;
+    const lettre = !lettrer ? undefined : stable !== null ? codeLettrage(stable) : `Z${codeLettrage(nLettrage++)}`;
 
 
     // Sens d'une ligne : `debitSurFacture` dit si elle est au debit sur une

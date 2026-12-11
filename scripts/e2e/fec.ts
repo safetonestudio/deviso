@@ -100,6 +100,24 @@ import { verifier, bilan } from "./lib.mjs";
   const quadra2026 = genererQuadra([aCheval] as never, { periode: periodeAnnee(2026) });
   verifier("Quadra suit le même exercice (aucune date 2027)", !quadra2026.split("\r\n").some((l) => l.startsWith("M") && l.slice(14, 20).endsWith("27")));
 
+  console.log("── Suite de l'audit : lettrage stable, comptes, acomptes ──────");
+  const payee = (num: string, d: string) => ({ ...base, invoice_number: num, issue_date: d, status: "paid", paid_at: d, total_ht: 10, total_ttc: 12, items: [ligne(10, 20)], operation_category: "services" });
+  const lettreDe = (fec: string, num: string) => lire(fec).find((l) => l[C.ref] === num && l[C.compte] === "411000")?.[C.let];
+  const janv = genererFec([payee("2026-010", "2026-01-05")] as never);
+  const fevr = genererFec([payee("2026-030", "2026-02-05")] as never);
+  const tout2 = genererFec([payee("2026-010", "2026-01-05"), payee("2026-030", "2026-02-05")] as never);
+  verifier("deux exports mensuels : deux lettres différentes sur le même compte client", lettreDe(janv, "2026-010") !== lettreDe(fevr, "2026-030"), `${lettreDe(janv, "2026-010")} / ${lettreDe(fevr, "2026-030")}`);
+  verifier("une facture garde sa lettre d'un export à l'autre", lettreDe(janv, "2026-010") === lettreDe(tout2, "2026-010"));
+  const av = genererFec([{ ...payee("AC-2026-010", "2026-03-01"), invoice_type: "avoir", type_code: "381" }, payee("2026-010", "2026-01-05")] as never);
+  verifier("un avoir et une facture de même numéro n'ont pas la même lettre", lettreDe(av, "AC-2026-010") !== lettreDe(av, "2026-010"));
+  const particulier = (nom: string) => lire(genererFec([{ ...payee("2026-001", "2026-01-05"), client_siren: null, client_company: null, client_name: nom }] as never))[0][C.aux];
+  verifier("deux particuliers différents (« Paul Richard », « Léa Richard ») : deux comptes", particulier("Paul Richard") !== particulier("Léa Richard"), `${particulier("Paul Richard")} / ${particulier("Léa Richard")}`);
+  verifier("compte d'un particulier : stable et sur 8 caractères", particulier("Paul Richard") === particulier("Paul Richard") && particulier("Paul Richard").length === 8);
+  const acompteBiens = lire(genererFec([{ ...base, invoice_number: "2026-050", invoice_type: "acompte", issue_date: "2026-03-01", status: "sent", total_ht: 300, total_ttc: 360, items: [{ ...ligne(300, 20), nature: "goods" }], operation_category: "goods" }] as never));
+  verifier("acompte sur une vente de biens, non payé : TVA en attente (44574), pas exigible", acompteBiens.some((l) => l[C.compte] === "445740" && n(l[C.credit]) === 60) && !acompteBiens.some((l) => l[C.compte] === "445710"));
+  const venteBiens = lire(genererFec([{ ...base, invoice_number: "2026-051", issue_date: "2026-03-01", status: "sent", total_ht: 300, total_ttc: 360, items: [{ ...ligne(300, 20), nature: "goods" }], operation_category: "goods" }] as never));
+  verifier("vente de biens ordinaire : TVA toujours exigible à la facture", venteBiens.some((l) => l[C.compte] === "445710" && n(l[C.credit]) === 60));
+
   console.log("── Nom de fichier ─────────────────────────────────────────────");
   verifier("nom réglementaire SIREN + FEC + clôture", nomFichierFec("552 100 554 00010", "2026", "x") === "552100554FEC20261231.txt");
   verifier("sans SIREN : nom lisible", nomFichierFec(null, "2026", "Atelier") === "FEC_2026_Atelier.txt");

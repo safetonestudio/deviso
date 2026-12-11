@@ -73,7 +73,7 @@ import { verifier, bilan } from "./lib.mjs";
   verifier("218 : type de compte C (client)", C.every((l) => champ(l, 218, 1) === "C"));
   verifier("217 à blanc : un compte existant n'est jamais modifié", C.every((l) => champ(l, 217, 1) === " "));
   verifier("10 sur 30 : nom du client, sans accent", C.some((l) => champ(l, 10, 30).trim() === "MAIRIE DE SETE"), C.map((l) => champ(l, 10, 30)).join("|"));
-  verifier("sans SIREN : code de repli sur 8 au plus", C.some((l) => /^C\d{5}\s*$/.test(champ(l, 2, 8))));
+  verifier("sans SIREN : code de repli sur 8 au plus (C + 7 caractères)", C.some((l) => /^C[0-9A-Z]{7}$/.test(champ(l, 2, 8))));
 
   console.log("── Codes ──────────────────────────────────────────────────────");
   verifier("compte complété à 8 par des zéros", compteQuadra("411") === "41100000" && compteQuadra("4110000") === "41100000");

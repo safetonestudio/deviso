@@ -1033,7 +1033,7 @@ export default function NewInvoicePage() {
               <div className="flex items-center gap-2">
                 <input type="checkbox" id="payment_on_debit" checked={paymentOnDebit} onChange={(e) => setPaymentOnDebit(e.target.checked)} className="rounded-sm text-indigo-600" />
                 <label htmlFor="payment_on_debit" className="text-sm text-blue-300">
-                  TVA acquittée sur les débits (art. 1693 bis CGI)
+                  Option pour le paiement de la TVA d&apos;après les débits (art. 269-2-c CGI)
                   <span className="text-blue-400 text-xs ml-1">, par défaut : sur encaissements</span>
                 </label>
               </div>

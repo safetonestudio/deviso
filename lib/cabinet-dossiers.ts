@@ -53,6 +53,8 @@ export type FactureCabinet = {
   superpdp_status: string | null;
   superpdp_error: string | null;
   paid_at: string | null;
+  /** Date de repli d'un reglement sans date de paiement, comme le FEC. */
+  updated_at?: string | null;
   superpdp_invoice_id: string | null;
   superpdp_encaisse_at: string | null;
   operation_category: string | null;
@@ -82,7 +84,7 @@ export type SyntheseDossier = {
 };
 
 const COLONNES_FACTURES =
-  "id, user_id, invoice_number, issue_date, due_date, status, total_ht, total_ttc, tva_rate, items, invoice_type, type_code, client_name, client_company, client_siren, client_country, superpdp_status, superpdp_error, paid_at, superpdp_invoice_id, superpdp_encaisse_at, operation_category, payment_on_debit, pointage_demande_at, pointage_demande_nb, pointage_pas_encore_at";
+  "id, user_id, invoice_number, issue_date, due_date, status, total_ht, total_ttc, tva_rate, items, invoice_type, type_code, client_name, client_company, client_siren, client_country, superpdp_status, superpdp_error, paid_at, updated_at, superpdp_invoice_id, superpdp_encaisse_at, operation_category, payment_on_debit, pointage_demande_at, pointage_demande_nb, pointage_pas_encore_at";
 
 /** Seuil au-dela duquel un dossier sans facture est signale comme inactif. */
 export const JOURS_INACTIVITE = 45;
@@ -175,7 +177,9 @@ export function tvaExigibleParTaux(
     if (!estEmise(f)) continue;
     const s = signe(f);
     const emiseDans = dans(f.issue_date);
-    const payeeLe = f.status === "paid" ? (f.paid_at ?? f.issue_date).slice(0, 10) : null;
+    // Meme date que l'ecriture de banque du FEC : paiement, a defaut derniere
+    // modification, a defaut emission (exports-comptables.ts).
+    const payeeLe = f.status === "paid" ? (f.paid_at || f.updated_at || f.issue_date).slice(0, 10) : null;
     const payeeDans = dans(payeeLe);
     if (!emiseDans && !payeeDans) continue;
     const v = ventilationTva((f.items ?? []) as LigneMontant[], f.tva_rate);
@@ -400,6 +404,13 @@ export async function syntheseDossiers(
     };
     if (impayes.nb > 0) {
       anomalies.push({ niveau: "orange", libelle: `${pluriel(impayes.nb, "facture")} ${accord(impayes.nb, "échue")} non ${accord(impayes.nb, "payée")}` });
+    }
+    // Payee sans date de paiement : le FEC et le calendrier TVA datent alors
+    // le reglement de la derniere modification de la facture, ce qui peut
+    // deplacer sa TVA d'un mois a l'autre. A faire completer par le client.
+    const sansDate = toutes.filter((f) => f.status === "paid" && !f.paid_at);
+    if (sansDate.length > 0) {
+      anomalies.push({ niveau: "orange", libelle: `${pluriel(sansDate.length, "facture")} ${accord(sansDate.length, "payée")} sans date de paiement : le règlement est daté de la dernière modification de la facture` });
     }
     // Relance de pointage restée sans réponse (au moins deux questions) : le
     // client n'a dit ni « payée » ni « pas encore ». Le paiement a peut-être

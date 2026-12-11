@@ -46,6 +46,8 @@ import { verifier, bilan } from "./lib.mjs";
   verifier("facture mixte : biens en novembre (20 €), prestations au paiement en décembre", nov([mixteNovPayeeDec]).tva === 20 && nov([mixteNovPayeeDec]).base_ht === 100);
   const dec = echeanceDossier("monthly", [mixteNovPayeeDec] as never, d("2026-12-10")).enCours;
   verifier("… et 40 € de prestations dans décembre en cours", dec.tva === 40 && dec.base_ht === 200, JSON.stringify(dec));
+  const sansDate = F({ issue_date: "2026-08-29", status: "paid", paid_at: null, updated_at: "2026-11-26T10:00:00+00:00", total_ht: 500, total_ttc: 600, items: [L(500)], operation_category: "services" });
+  verifier("payée sans date de paiement : comptée au mois de sa dernière modification, comme le FEC", nov([sansDate]).tva === 100, String(nov([sansDate]).tva));
   const tout = nov([presta, prestaOctPayeeNov, bienNovImpaye, prestaDebits, avoirPrestaRembNov, mixteNovPayeeDec]);
   verifier("ensemble : 200 + 100 + 60 - 20 + 20 = 360 € en novembre", tout.tva === 360, String(tout.tva));
 

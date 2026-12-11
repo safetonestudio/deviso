@@ -484,7 +484,7 @@ export const TARIFS_DATA: TarifsMetier[] = [
       },
       {
         q: "Le coaching est-il soumis à la TVA ?",
-        a: "Oui, le coaching est soumis à la TVA à 20 % (sauf si vous bénéficiez de la franchise en base sous 36 800 € de CA). Contrairement à la formation, le coaching n'est pas exonéré de TVA en France sauf s'il est reconnu comme prestation de formation (déclaration DREETS obligatoire).",
+        a: "Oui, le coaching est soumis à la TVA à 20 % (sauf si vous bénéficiez de la franchise en base sous 37 500 € de CA). Contrairement à la formation, le coaching n'est pas exonéré de TVA en France sauf s'il est reconnu comme prestation de formation (déclaration DREETS obligatoire).",
       },
       {
         q: "Combien de clients un coach freelance peut-il suivre simultanément ?",

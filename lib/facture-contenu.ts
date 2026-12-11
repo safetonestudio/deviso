@@ -320,9 +320,15 @@ export function contenuFacture(
             ? `taux applicables : ${ventilTaux.groupes.map((g) => `${g.taux}%`).join(", ")}`
             : `Taux applicable : ${tauxEffectif}%`
         }${mentionPartExoneree ? ` (lignes à 0 % : ${mentionPartExoneree})` : ""}${
+          // Mention de l'option (CGI 242 nonies A ann. II) ; « sur les
+          // encaissements » seulement pour des prestations : la TVA d'une
+          // livraison de biens est exigible à la livraison, l'écrire sur une
+          // vente de biens trompait l'acheteur sur sa date de déduction.
           invoice.payment_on_debit
-            ? ", TVA acquittée sur les débits (art. 1693 bis CGI)"
-            : ", TVA acquittée sur les encaissements"
+            ? ", option pour le paiement de la taxe d'après les débits"
+            : invoice.operation_category === "services"
+            ? ", TVA acquittée sur les encaissements"
+            : ""
         }`,
     `Nature de l'opération : ${operationLabel}`,
     "En cas de retard de paiement, des pénalités de retard sont exigibles dès le lendemain de la date d'échéance au taux de 3× le taux légal en vigueur, ainsi qu'une indemnité forfaitaire de 40€ pour frais de recouvrement (Art. L441-10 C.Com.).",
