@@ -116,7 +116,8 @@ export default async function FicheClient({
   // prestations comptent au mois de leur paiement, d'ou la lecture sur
   // `toutes` (une facture de l'an dernier payee cette annee compte ici).
   const moisMax = annee === anneeCourante ? maintenant.getMonth() + 1 : 12;
-  const taux = [...new Set(tvaAn.map((t) => t.taux))].sort((a, b) => b - a);
+  // Colonnes : tous les taux du tableau, y compris celui d'une prestation de
+  // l'an dernier payée cette année (sinon la somme des colonnes ne fait pas le total).
   const lignesTva = Array.from({ length: moisMax }, (_, i) => {
     const prefixe = `${annee}-${String(i + 1).padStart(2, "0")}`;
     const finMois = new Date(Date.UTC(annee, i + 1, 0)).toISOString().slice(0, 10);
@@ -128,6 +129,7 @@ export default async function FicheClient({
       parTaux,
     };
   }).reverse();
+  const taux = [...new Set([...tvaAn, ...lignesTva.flatMap((l) => l.parTaux)].map((t) => t.taux))].sort((a, b) => b - a);
 
   // Format des écritures : celui du logiciel choisi dans les paramètres du cabinet.
   const { data: prefs } = await supabase.from("profiles").select("logiciel_comptable").eq("id", user.id).maybeSingle();
@@ -273,8 +275,8 @@ export default async function FicheClient({
             contenu: (
               <div className="carte overflow-hidden">
                 <div className="p-4 border-b border-ds-border">
-                  <h2 className="text-ink font-semibold">TVA collectée par mois</h2>
-                  <p className="text-sm text-gray-400 mt-0.5">Avoirs déduits. Pour une déclaration trimestrielle, additionnez les trois mois.</p>
+                  <h2 className="text-ink font-semibold">TVA exigible par mois</h2>
+                  <p className="text-sm text-gray-400 mt-0.5">TVA à déclarer : biens au mois de la facture, prestations au mois du paiement. Avoirs déduits. Pour une déclaration trimestrielle, additionnez les trois mois.</p>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">

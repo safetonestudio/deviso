@@ -23,7 +23,17 @@ SECURITY DEFINER
 SET search_path TO 'public'
 AS $$
 BEGIN
-  IF TG_OP = 'INSERT' OR OLD.status = 'draft' THEN
+  IF NEW.invoice_type = 'avoir' AND NEW.linked_invoice_id IS NOT NULL THEN
+    -- Un avoir corrige une facture : il en garde le régime, même si le profil
+    -- a changé depuis (franchise perdue au 1er janvier, avoir sur une facture
+    -- de décembre émise en franchise : la mention 293 B doit y rester).
+    IF TG_OP = 'INSERT' OR OLD.status = 'draft' THEN
+      SELECT f.seller_tva_regime INTO NEW.seller_tva_regime
+      FROM public.invoices f WHERE f.id = NEW.linked_invoice_id;
+    ELSE
+      NEW.seller_tva_regime := OLD.seller_tva_regime;
+    END IF;
+  ELSIF TG_OP = 'INSERT' OR OLD.status = 'draft' THEN
     SELECT p.tva_regime INTO NEW.seller_tva_regime
     FROM public.profiles p WHERE p.id = NEW.user_id;
   ELSE

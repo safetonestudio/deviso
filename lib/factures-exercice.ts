@@ -41,8 +41,12 @@ export async function lireFacturesExercice<T extends { id: string }>(
       .eq("user_id", ownerId)
       .eq("status", "paid")
       .lt("issue_date", `${annee}-01-01`)
-      .gte("paid_at", `${annee}-01-01`)
-      .lt("paid_at", `${Number(annee) + 1}-01-01`)
+      // Payée sans date de paiement : le FEC date alors le règlement de la
+      // dernière modification (updated_at) ; on la lit sur cette même date.
+      .or(
+        `and(paid_at.gte.${annee}-01-01,paid_at.lt.${Number(annee) + 1}-01-01),` +
+          `and(paid_at.is.null,updated_at.gte.${annee}-01-01,updated_at.lt.${Number(annee) + 1}-01-01)`,
+      )
       .order("issue_date", { ascending: true })
       .order("id", { ascending: true })
       .range(de, a),

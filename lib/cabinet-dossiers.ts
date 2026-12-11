@@ -6,7 +6,7 @@ import { natureOperation } from "./superpdp-nature";
 import { libelleStatut } from "./superpdp-statuts";
 import { siretValide, toSiren } from "./facturx-helpers";
 import { sansReponse } from "./pointage-paiement";
-import { chargerAchats } from "./achats-export";
+import { chargerAchats, toutLire } from "./achats-export";
 import { lignesRecettes, totauxParCategorie, type FactureRecette } from "./recettes";
 import { etatFranchise, messageFranchise } from "./seuils-micro";
 
@@ -110,14 +110,21 @@ export function factureAvecTva(f: FactureCabinet): boolean {
 
 export async function lireFacturesDossiers(admin: Admin, ownerIds: string[], depuis: string): Promise<FactureCabinet[]> {
   if (ownerIds.length === 0) return [];
-  const { data, error } = await admin
-    .from("invoices")
-    .select(COLONNES_FACTURES)
-    .in("user_id", ownerIds)
-    .gte("issue_date", depuis)
-    .order("issue_date", { ascending: false });
-  if (error) throw new Error(`Lecture des factures impossible : ${error.message}`);
-  return (data ?? []) as unknown as FactureCabinet[];
+  // Page par page (11/12/2026) : au-delà de 1 000 lignes, PostgREST tronque
+  // sans prévenir, et ce sont les plus anciennes qui disparaissaient (CA de
+  // N-1 pour la franchise, prestations payées dans la période). Plus récentes
+  // d'abord, comme avant.
+  const data = await toutLire<FactureCabinet>((de, a) =>
+    admin
+      .from("invoices")
+      .select(COLONNES_FACTURES)
+      .in("user_id", ownerIds)
+      .gte("issue_date", depuis)
+      .order("issue_date", { ascending: false })
+      .order("id", { ascending: true })
+      .range(de, a) as never,
+  );
+  return data;
 }
 
 /** TVA collectee par taux sur un ensemble de factures (avoirs deduits). */
@@ -328,8 +335,10 @@ export async function syntheseDossiers(
     if (franchise) {
       // Seuils (art. 293 B, LF 2025) : seuil majore depasse cette annee, ou
       // seuil de base depasse l'an dernier, la franchise est perdue ; seuil de
-      // base depasse cette annee, elle le sera au 1er janvier. Meme calcul
-      // que le tableau de bord du client (recettes encaissees).
+      // base depasse cette annee, elle le sera au 1er janvier. Recettes
+      // encaissees, comme le tableau de bord du client (sur les factures emises
+      // depuis le 1er janvier N-1 : une facture plus ancienne encaissee en N-1
+      // n'y entre pas).
       const tot = (an: number) => totauxParCategorie(lignesRecettes(toutes as unknown as FactureRecette[], an));
       const n = tot(annee);
       const n1 = tot(annee - 1);

@@ -208,8 +208,8 @@ export function motifExoneration(facture: {
     mention: "TVA non applicable",
     certaine: false,
     manque:
-      "le motif de l'absence de TVA. Votre profil porte un numéro de TVA : vous n'êtes " +
-      "donc pas en franchise en base, et une facture à 0 % doit indiquer sur quel " +
+      "le motif de l'absence de TVA. Vous n'êtes pas en franchise en base (régime de " +
+      "TVA de votre profil, ou numéro de TVA) : une facture à 0 % doit indiquer sur quel " +
       "fondement (autoliquidation, exonération…). Renseignez-le dans les notes de la facture",
   };
 }
