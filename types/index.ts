@@ -194,6 +194,8 @@ export interface Invoice {
   seller_city: string | null;
   seller_country: string | null;
   seller_tva_number: string | null;
+  /** Régime de TVA du vendeur figé à l'émission (copié du profil par la base). */
+  seller_tva_regime?: string | null;
 
   items: ProposalItem[];
   total_ht: number;

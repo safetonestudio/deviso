@@ -3,9 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dossiersDuCabinet } from "@/lib/cabinet-acces";
 import { journaliser } from "@/lib/cabinet-journal";
-import { genererFec, genererCsvFactures, nomFichierFec, segmentFichier, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { genererFec, genererCsvFactures, nomFichierFec, segmentFichier, periodeAnnee, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { lireFacturesExercice } from "@/lib/factures-exercice";
 import { genererQuadra, nomPieceQuadra } from "@/lib/export-quadra";
-import { chargerAchats, toutLire } from "@/lib/achats-export";
+import { chargerAchats } from "@/lib/achats-export";
 import type { AchatExport } from "@/lib/exports-comptables";
 import { creerZip, type FichierZip } from "@/lib/zip";
 import { validerPlan, PLAN_PAR_DEFAUT } from "@/lib/plan-comptes-fec";
@@ -88,23 +89,17 @@ async function exporter(req: NextRequest) {
   let nbPdf = 0;
   const nomsPris = new Set<string>();
   for (const ownerId of selection) {
-    // Page par page, comme les achats : au-delà de 1 000 lignes PostgREST
-    // tronque sans prévenir, et le FEC resterait équilibré, donc muet.
+    // Factures émises dans l'année (pièces, CSV) ; pour les écritures, aussi
+    // celles des années précédentes payées dans l'année, chaque écriture
+    // étant retenue sur sa propre date (periodeAnnee). Page par page.
     let invoices: Invoice[];
+    let pourEcritures: Invoice[];
     try {
-      invoices = await toutLire<Invoice>((de, a) => {
-        let q = admin
-          .from("invoices")
-          .select("*")
-          .eq("user_id", ownerId)
-          .gte("issue_date", `${year}-01-01`)
-          .lte("issue_date", `${year}-12-31`);
-        if (ecritures) q = q.in("status", [...STATUTS_FEC]);
-        return q.order("issue_date", { ascending: true }).order("id", { ascending: true }).range(de, a);
-      });
+      ({ emises: invoices, pourEcritures } = await lireFacturesExercice<Invoice>(admin, ownerId, year, { ecritures }));
     } catch (e) {
       return NextResponse.json({ error: (e as Error).message }, { status: 500 });
     }
+    const periode = periodeAnnee(year);
 
     // Achats du dossier (factures reçues, achats à l'étranger) : le journal
     // des achats du FEC et de Quadra. Sans eux, le cabinet les ressaisissait.
@@ -128,9 +123,9 @@ async function exporter(req: NextRequest) {
     if (!avecPdf) {
       fichiers.push(
         format === "fec"
-          ? { nom: nomFichierFec(p?.siret, year, base), contenu: genererFec(invoices ?? [], plan, achats) }
+          ? { nom: nomFichierFec(p?.siret, year, base), contenu: genererFec(pourEcritures, plan, achats, periode) }
           : format === "quadra"
-            ? { nom: `Quadra_${year}_${base}.txt`, contenu: genererQuadra(invoices ?? [], { plan }, achats) }
+            ? { nom: `Quadra_${year}_${base}.txt`, contenu: genererQuadra(pourEcritures, { plan, periode }, achats) }
             : { nom: `Factures_${year}_${base}.csv`, contenu: genererCsvFactures(invoices ?? []) },
       );
       continue;
@@ -151,8 +146,8 @@ async function exporter(req: NextRequest) {
     const nomsQuadra = new Map(numerotees.map((inv, k) => [inv.invoice_number as string, nomPieceQuadra(k)]));
     fichiers.push(
       format === "quadra"
-        ? { nom: `${base}/Quadra_${year}_${base}.txt`, contenu: genererQuadra(invoices ?? [], { plan, pieces: nomsQuadra }, achats) }
-        : { nom: `${base}/${nomFichierFec(p?.siret, year, base)}`, contenu: genererFec(invoices ?? [], plan, achats) },
+        ? { nom: `${base}/Quadra_${year}_${base}.txt`, contenu: genererQuadra(pourEcritures, { plan, pieces: nomsQuadra, periode }, achats) }
+        : { nom: `${base}/${nomFichierFec(p?.siret, year, base)}`, contenu: genererFec(pourEcritures, plan, achats, periode) },
     );
     const paymentInfo = p
       ? {

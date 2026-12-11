@@ -11,6 +11,7 @@ import {
   syntheseDossiers,
   lireFacturesDossiers,
   tvaParTaux,
+  tvaExigibleParTaux,
   estEmise,
   signe,
   type FactureCabinet,
@@ -110,13 +111,16 @@ export default async function FicheClient({
   const tvaAn = tvaParTaux(factures);
   const tvaTotale = Math.round(tvaAn.reduce((s, t) => s + t.tva, 0) * 100) / 100;
 
-  // TVA collectee mois par mois, le plus recent en tete : c'est la base de la
-  // declaration du mois (ou du trimestre, en additionnant trois lignes).
+  // TVA exigible mois par mois, le plus recent en tete : c'est la base de la
+  // declaration du mois (ou du trimestre, en additionnant trois lignes). Les
+  // prestations comptent au mois de leur paiement, d'ou la lecture sur
+  // `toutes` (une facture de l'an dernier payee cette annee compte ici).
   const moisMax = annee === anneeCourante ? maintenant.getMonth() + 1 : 12;
   const taux = [...new Set(tvaAn.map((t) => t.taux))].sort((a, b) => b - a);
   const lignesTva = Array.from({ length: moisMax }, (_, i) => {
     const prefixe = `${annee}-${String(i + 1).padStart(2, "0")}`;
-    const parTaux = tvaParTaux(factures.filter((f) => f.issue_date.startsWith(prefixe)));
+    const finMois = new Date(Date.UTC(annee, i + 1, 0)).toISOString().slice(0, 10);
+    const parTaux = tvaExigibleParTaux(toutes, `${prefixe}-01`, finMois);
     return {
       mois: new Date(annee, i, 1).toLocaleDateString("fr-FR", { month: "long" }),
       base: parTaux.reduce((s, t) => s + t.base_ht, 0),

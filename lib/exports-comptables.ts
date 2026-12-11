@@ -121,6 +121,14 @@ export class EcritureDesequilibree extends Error {
   }
 }
 
+/** Bornes d'un exercice, AAAAMMJJ incluses. */
+export type PeriodeExercice = { debut: string; fin: string };
+
+/** Exercice calendaire (le seul que Deviso sait sortir aujourd'hui). */
+export function periodeAnnee(annee: string | number): PeriodeExercice {
+  return { debut: `${annee}0101`, fin: `${annee}1231` };
+}
+
 /** Statuts qui entrent dans le FEC : une facture emise, payee ou non. */
 export const STATUTS_FEC = ["sent", "paid"] as const;
 
@@ -312,7 +320,15 @@ export function ecrituresComptables(
   invoices: FactureExport[],
   plan: PlanComptesFec = PLAN_PAR_DEFAUT,
   achats: AchatExport[] = [],
+  periode?: PeriodeExercice,
 ): EcritureComptable[] {
+  // Exercice (11/12/2026, audit comptable) : chaque ecriture est retenue sur
+  // SA date. Avant, le FEC d'une annee prenait les factures emises dans
+  // l'annee AVEC leur reglement, meme encaisse l'annee suivante (ecriture de
+  // banque datee hors exercice), et perdait les encaissements de l'annee sur
+  // des factures de l'annee precedente (et le virement 44574 -> 44571 de leur
+  // TVA). Sans periode : toutes les ecritures, comme avant.
+  const dans = (d: string) => !periode || (d >= periode.debut && d <= periode.fin);
 
   const ecritures: Ecriture[] = [];
   let nLettrage = 0;
@@ -340,8 +356,15 @@ export function ecrituresComptables(
     const ventNat = ventilationParNature(inv);
     const payee = inv.status === "paid";
     const payDate = payee ? fecDate(inv.paid_at || inv.updated_at || inv.issue_date) : "";
+    const venteDans = dans(date);
+    const reglementDans = payee && dans(payDate);
+    // Lettrage seulement si la facture ET son reglement sont dans le fichier :
+    // une facture encaissee apres la cloture reste ouverte au 411 de cet
+    // exercice ; un reglement d'une facture d'un exercice precedent se lettre
+    // chez le cabinet, avec l'ecriture qu'il a deja.
+    const lettrer = venteDans && reglementDans;
     const rang = nLettrage;
-    const lettre = payee ? codeLettrage(nLettrage++) : undefined;
+    const lettre = lettrer ? codeLettrage(nLettrage++) : undefined;
 
 
     // Sens d'une ligne : `debitSurFacture` dit si elle est au debit sur une
@@ -377,14 +400,14 @@ export function ecrituresComptables(
         ...(t.attente !== 0 ? [{ compte: plan.tvaNonExigible, compteLib: `TVA collectee non exigible ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, false) }] : []),
       ]),
     ];
-    ecritures.push({ journal: plan.journalVentes, journalLib: "Ventes", date, ref, lib, nature: "vente", lignes: lignesVente, ordre: i * 2 });
+    if (venteDans) ecritures.push({ journal: plan.journalVentes, journalLib: "Ventes", date, ref, lib, nature: "vente", lignes: lignesVente, ordre: i * 2 });
 
-    if (payee) {
+    if (reglementDans) {
       const payLib = `${avoir ? "Remboursement" : "Reglement"} ${ref}`;
       const lignesBanque: Ligne[] = [
         // Un avoir rembourse sort de la banque, il n'y entre pas.
         { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", ...sens(ttc, true) },
-        { compte: plan.clients, compteLib: "Clients", auxNum: cCode, auxLib: clientLib, ...sens(ttc, false), lettrage: lettre, dateLet: payDate, rangLettrage: rang, siren: inv.client_siren, tiers: "client" },
+        { compte: plan.clients, compteLib: "Clients", auxNum: cCode, auxLib: clientLib, ...sens(ttc, false), lettrage: lettre, dateLet: lettre ? payDate : undefined, rangLettrage: lettre ? rang : undefined, siren: inv.client_siren, tiers: "client" },
       ];
       // Le paiement rend la TVA exigible : du compte d'attente au 44571.
       for (const t of tvasAttente) {
@@ -404,6 +427,7 @@ export function ecrituresComptables(
   // debit). Un avoir recu inverse le tout. Le fournisseur est credite de la
   // SOMME des autres lignes : l'ecriture est toujours equilibree.
   achats.forEach((a, j) => {
+    if (!dans(fecDate(a.date))) return;
     const fLib = libelleTiers(a.fournisseur || "FOURNISSEUR");
     const fCode = fournisseurCode(a.siren, a.tvaIntra, fLib);
     const ref = texteSur(a.ref);
@@ -541,7 +565,7 @@ export function ecrituresComptables(
  * Contenu du FEC (separateur tabulation, fin de ligne CRLF), conforme a
  * l'article A47 A-1 du LPF : voir ecrituresComptables pour le detail.
  */
-export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLAN_PAR_DEFAUT, achats: AchatExport[] = []): string {
+export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLAN_PAR_DEFAUT, achats: AchatExport[] = [], periode?: PeriodeExercice): string {
   const COLS = [
     "JournalCode", "JournalLib", "EcritureNum", "EcritureDate",
     "CompteNum", "CompteLib", "CompAuxNum", "CompAuxLib",
@@ -550,7 +574,7 @@ export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLA
     "Montantdevise", "Idevise",
   ];
   const rows: string[][] = [COLS];
-  for (const e of ecrituresComptables(invoices, plan, achats)) {
+  for (const e of ecrituresComptables(invoices, plan, achats, periode)) {
     for (const l of e.lignes) {
       rows.push([
         e.journal, e.journalLib, e.num, e.date,

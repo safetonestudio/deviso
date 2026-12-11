@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
-import { genererFec, nomFichierFec, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
-import { chargerAchats, toutLire } from "@/lib/achats-export";
+import { genererFec, nomFichierFec, periodeAnnee, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { lireFacturesExercice } from "@/lib/factures-exercice";
+import { chargerAchats } from "@/lib/achats-export";
 
 // GET /api/export/fec?year=2025, Solo + Pro.
 // Le contenu est fabrique par lib/exports-comptables, source partagee avec le
@@ -28,22 +29,11 @@ export async function GET(req: NextRequest) {
   const year = req.nextUrl.searchParams.get("year") ?? String(new Date().getFullYear());
   if (!/^\d{4}$/.test(year)) return NextResponse.json({ error: "Année invalide" }, { status: 400 });
 
-  // Page par page : au-delà de 1 000 lignes, PostgREST tronque sans prévenir,
-  // et un FEC privé de ses dernières ventes reste équilibré, donc muet.
+  // Factures émises dans l'année, plus celles des années précédentes payées
+  // dans l'année : chaque écriture est ensuite retenue sur sa propre date.
   let invoices;
   try {
-    invoices = await toutLire((de, a) =>
-      supabase
-        .from("invoices")
-        .select("*")
-        .eq("user_id", workspaceId)
-        .in("status", [...STATUTS_FEC])
-        .gte("issue_date", `${year}-01-01`)
-        .lte("issue_date", `${year}-12-31`)
-        .order("issue_date", { ascending: true })
-        .order("id", { ascending: true })
-        .range(de, a)
-    );
+    invoices = (await lireFacturesExercice<{ id: string }>(supabase, workspaceId, year, { ecritures: true })).pourEcritures;
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
@@ -63,7 +53,7 @@ export async function GET(req: NextRequest) {
   }
   let content: string;
   try {
-    content = genererFec(invoices ?? [], undefined, lus.achats);
+    content = genererFec(invoices as never, undefined, lus.achats, periodeAnnee(year));
   } catch (e) {
     if (e instanceof EcritureDesequilibree) return NextResponse.json({ error: e.message }, { status: 422 });
     throw e;

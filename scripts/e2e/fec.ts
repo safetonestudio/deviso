@@ -14,7 +14,8 @@
 import { verifier, bilan } from "./lib.mjs";
 
 (async () => {
-  const { genererFec, nomFichierFec } = await import("@/lib/exports-comptables");
+  const { genererFec, nomFichierFec, periodeAnnee } = await import("@/lib/exports-comptables");
+  const { genererQuadra } = await import("@/lib/export-quadra");
   const { validerPlan } = await import("@/lib/plan-comptes-fec");
   const ligne = (pu: number, taux: number) => ({ description: "x", quantity: 1, unit_price: pu, total: pu, tva_rate: taux });
 
@@ -78,6 +79,26 @@ import { verifier, bilan } from "./lib.mjs";
   verifier("le compte client vient du SIREN", client411("F-1")[0][C.aux] === "C552100554");
   const accent = genererFec([{ ...factures[1], client_company: "Atelier 2030 Sète" }] as never).split("\r\n")[1].split("\t")[7];
   verifier("nom du client : accents retirés, lettres et chiffres gardés", accent === "ATELIER 2030 SETE", accent);
+
+
+  console.log("── Exercice : chaque écriture sur sa propre date ──────────────");
+  // Facture de décembre encaissée en janvier : sa vente est dans l'exercice
+  // N, son règlement (et le virement 44574 -> 44571) dans l'exercice N+1.
+  const aCheval = { ...base, invoice_number: "F-12", issue_date: "2026-12-15", status: "paid", paid_at: "2027-01-10T09:00:00+00:00", total_ht: 1000, total_ttc: 1200, items: [ligne(1000, 20)], operation_category: "services" };
+  const lire = (fec: string) => fec.split("\r\n").slice(1).map((l) => l.split("\t"));
+  const fec2026 = lire(genererFec([...factures, aCheval] as never, undefined, [], periodeAnnee(2026)));
+  const fec2027 = lire(genererFec([aCheval] as never, undefined, [], periodeAnnee(2027)));
+  verifier("FEC 2026 : aucune écriture datée hors de 2026", fec2026.every((l) => l[C.date] >= "20260101" && l[C.date] <= "20261231"), [...new Set(fec2026.map((l) => l[C.date]))].join(","));
+  verifier("FEC 2026 : la vente de décembre y est, TVA en attente (44574)", fec2026.some((l) => l[C.ref] === "F-12" && l[C.journal] === "VT" && l[C.compte] === "445740"));
+  verifier("FEC 2026 : son règlement de janvier n'y est pas", !fec2026.some((l) => l[C.ref] === "F-12" && l[C.journal] === "BQ"));
+  verifier("FEC 2026 : la facture reste ouverte (pas de lettre ni de date de lettrage)", fec2026.filter((l) => l[C.ref] === "F-12" && l[C.compte] === "411000").every((l) => !l[C.let] && !l[C.dateLet]));
+  verifier("FEC 2027 : le règlement y est, daté du 10/01/2027", fec2027.some((l) => l[C.ref] === "F-12" && l[C.journal] === "BQ" && l[C.date] === "20270110"));
+  verifier("FEC 2027 : la TVA passe de 44574 à 44571 en 2027", fec2027.some((l) => l[C.compte] === "445740" && n(l[C.debit]) === 200) && fec2027.some((l) => l[C.compte] === "445710" && n(l[C.credit]) === 200));
+  verifier("FEC 2027 : la vente de 2026 n'y est pas répétée", !fec2027.some((l) => l[C.journal] === "VT"));
+  verifier("FEC 2027 : numérotation qui commence à BQ000001", fec2027[0]?.[C.num] === "BQ000001");
+  verifier("sans exercice : tout sort, comme avant", lire(genererFec([aCheval] as never)).length === 7);
+  const quadra2026 = genererQuadra([aCheval] as never, { periode: periodeAnnee(2026) });
+  verifier("Quadra suit le même exercice (aucune date 2027)", !quadra2026.split("\r\n").some((l) => l.startsWith("M") && l.slice(14, 20).endsWith("27")));
 
   console.log("── Nom de fichier ─────────────────────────────────────────────");
   verifier("nom réglementaire SIREN + FEC + clôture", nomFichierFec("552 100 554 00010", "2026", "x") === "552100554FEC20261231.txt");

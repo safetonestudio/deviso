@@ -9,7 +9,7 @@ import { ActionsGlobales } from "@/components/ActionsGlobales";
 import { tauxCotisationCategorie, TAUX_COTISATIONS_VENTE } from "@/lib/tarifs-data";
 import { SignalementsClient } from "@/components/SignalementsClient";
 import { encaisseTtcDuMois, lignesRecettes, totauxParCategorie } from "@/lib/recettes";
-import { jaugeFranchise } from "@/lib/seuils-micro";
+import { etatFranchise, jaugeFranchise, messageFranchise } from "@/lib/seuils-micro";
 import { StatutAPreciser } from "@/components/dashboard/StatutAPreciser";
 import { vueTableauDeBord, prochaineDeclarationTva } from "@/lib/statut-entreprise";
 import { echeanceDossier } from "@/lib/cabinet-tva-calendrier";
@@ -74,6 +74,19 @@ export default async function DashboardPage() {
 
   const totauxAnnee = totauxParCategorie(lignesRecettes(factures, annee));
   const jauge = vue.jaugeFranchise ? jaugeFranchise({ biens: totauxAnnee.biens.ht, services: totauxAnnee.services.ht }) : null;
+  // Seuil majoré franchi, ou seuil de base franchi l'an dernier : la franchise
+  // est perdue (art. 293 B). La jauge seule disait « seuil atteint » et les
+  // factures continuaient de partir sans TVA.
+  const totauxPrecedent = totauxParCategorie(lignesRecettes(factures, annee - 1));
+  const alerteFranchise = vue.jaugeFranchise
+    ? messageFranchise(
+        etatFranchise(
+          { biens: totauxAnnee.biens.ht, services: totauxAnnee.services.ht },
+          { biens: totauxPrecedent.biens.ht, services: totauxPrecedent.services.ht },
+        ),
+        annee,
+      )
+    : null;
   // Le trait du seuil se pose sur la courbe du CA TOTAL : il n'est juste que
   // si la jauge porte sur ce total (seuil des ventes, qui s'applique au CA
   // global d'une activité mixte) ou si toute l'activité est en prestations.
@@ -247,8 +260,9 @@ export default async function DashboardPage() {
               seuil={seuilCourbe}
             />
             <Constat>
-              {jauge && !seuilFranchi && <>Il vous reste <b>{eurosEntiers(jauge.reste)}</b> avant le seuil de TVA{uneCategorie ? "" : " des prestations"}. </>}
-              {jauge && seuilFranchi && <>Vous avez atteint le seuil de TVA {jauge.categorie === "biens" ? "des ventes" : "des prestations"} ({eurosEntiers(jauge.seuil)}). </>}
+              {jauge && !seuilFranchi && !alerteFranchise && <>Il vous reste <b>{eurosEntiers(jauge.reste)}</b> avant le seuil de TVA{uneCategorie ? "" : " des prestations"}. </>}
+              {alerteFranchise && <><b>{alerteFranchise.texte}</b> </>}
+              {jauge && seuilFranchi && !alerteFranchise && <>Vous avez atteint le seuil de TVA {jauge.categorie === "biens" ? "des ventes" : "des prestations"} ({eurosEntiers(jauge.seuil)}). </>}
               {prevision.factures > 0
                 ? <>Si vos clients paient à l&apos;échéance, vous finirez l&apos;année vers <b>{eurosEntiers(prevision.montant)}</b> (trait clair){jauge && !seuilFranchi && uneCategorie ? (prevision.montant < jauge.seuil ? ", donc en dessous." : ", donc au-dessus du seuil.") : "."}</>
                 : caAnnee === 0 ? <>Votre courbe se remplit dès qu&apos;une facture est marquée payée.</> : null}
