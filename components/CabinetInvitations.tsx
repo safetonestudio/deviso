@@ -78,14 +78,14 @@ export function CabinetInvitations() {
   }
 
   return (
+    // Titre et explication portés par la page (11/12/2026 : le cadre les répétait).
     <div className="carte p-5 mb-6">
-      <h2 className="text-ink font-semibold mb-1">Inviter un client</h2>
-      <p className="text-gray-500 text-sm mb-4">
-        Générez un code et transmettez-le à votre client. Il le saisit une fois dans Deviso, son
-        dossier apparaît ici. Chaque code ne sert qu&apos;une fois.
-      </p>
-      <div className="flex flex-wrap gap-2 mb-4">
+      <label htmlFor="invitation-libelle" className="block text-[13px] font-medium text-gray-300 mb-1.5">
+        Nouveau code
+      </label>
+      <div className="flex flex-wrap gap-2 mb-5">
         <input
+          id="invitation-libelle"
           value={libelle}
           onChange={(e) => setLibelle(e.target.value)}
           placeholder="Nom du client (optionnel)"
@@ -94,13 +94,17 @@ export function CabinetInvitations() {
         <button
           onClick={generer}
           disabled={busy}
-          className="px-4 py-2 bg-indigo-600 text-ink rounded-lg hover:bg-indigo-700 text-sm font-medium disabled:opacity-50 transition-colors"
+          className="px-4 py-2 bg-indigo-600 text-on-accent rounded-lg hover:bg-indigo-700 text-sm font-medium disabled:opacity-50 transition-colors"
         >
           {busy ? "..." : "Générer un code"}
         </button>
       </div>
+      <div className="pt-4 border-t border-ds-border">
+      <div className="text-[13px] font-medium text-gray-300 mb-2">
+        Codes en attente{!loading && invitations.length > 0 && <span className="ml-1.5 text-gray-500 tabular-nums">{invitations.length}</span>}
+      </div>
       {loading ? null : invitations.length === 0 ? (
-        <p className="text-gray-600 text-sm">Aucun code en attente.</p>
+        <p className="text-gray-500 text-sm">Aucun code en attente.</p>
       ) : (
         <ul className="space-y-2">
           {invitations.map((inv) => (
@@ -132,6 +136,7 @@ export function CabinetInvitations() {
           ))}
         </ul>
       )}
+      </div>
     </div>
   );
 }

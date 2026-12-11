@@ -30,15 +30,19 @@ export function Constat({ children }: { children: ReactNode }) {
 
 export type Indicateur = { libelle: string; valeur: ReactNode; unite?: string; sous?: ReactNode; lien?: string };
 
-/** Une seule bande partagée pour les chiffres clés, sans icônes. */
-export function Bande({ indicateurs }: { indicateurs: Indicateur[] }) {
+/**
+ * Une seule bande partagée pour les chiffres clés, sans icônes.
+ * `fixe` : sans l'arrivée animée des chiffres, réservée à l'Accueil et à
+ * l'Activité (règle nº7, option B) ; l'espace cabinet la pose ainsi.
+ */
+export function Bande({ indicateurs, fixe = false }: { indicateurs: Indicateur[]; fixe?: boolean }) {
   return (
     <div className="tb-bande carte">
       {indicateurs.map((i) => {
         const corps = (
           <>
             <span className="text-[13px] font-medium text-gray-400">{i.libelle}</span>
-            <span className="tb-entre text-[26px] font-semibold tracking-[-0.02em] leading-[1.1] text-ink tabular-nums">
+            <span className={`${fixe ? "" : "tb-entre "}text-[26px] font-semibold tracking-[-0.02em] leading-[1.1] text-ink tabular-nums`}>
               {i.valeur}
               {i.unite ? <small className="text-[13px] text-gray-400 font-medium ml-1 tracking-normal">{i.unite}</small> : null}
             </span>

@@ -74,7 +74,7 @@ export function ParametresCabinet({ vueInitiale, email, initial }: { vueInitiale
   const choisi = logicielParId(logiciel);
 
   return (
-    <div className="grid lg:grid-cols-[240px_minmax(0,1fr)] gap-8 lg:gap-14">
+    <div className="grid lg:grid-cols-[220px_minmax(0,1fr)] gap-6 lg:gap-10">
       <div className="lg:hidden">
         <label htmlFor="param-cabinet" className="block text-sm text-gray-500 mb-2">
           Réglage affiché
@@ -116,7 +116,7 @@ export function ParametresCabinet({ vueInitiale, email, initial }: { vueInitiale
         </ul>
       </nav>
 
-      <div className="min-w-0 max-w-[760px]">
+      <div className="min-w-0 [&_form]:max-w-2xl">
         {vue === "cabinet" && (
           <section className="carte p-6">
             <h2 className="font-semibold text-ink mb-1">Cabinet</h2>

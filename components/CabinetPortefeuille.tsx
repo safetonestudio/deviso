@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ExportPortefeuille } from "@/components/cabinet/ExportPortefeuille";
 import { euros } from "@/lib/format";
+import { tonMontant } from "@/components/cabinet/Blocs";
 
 // Forme locale (et non un import de lib/cabinet-dossiers) : ce composant est
 // envoye au navigateur, il ne doit rien tirer du code serveur.
@@ -133,7 +134,7 @@ export function CabinetPortefeuille({
                       </span>
                     </div>
                     <p className="text-sm text-gray-400 mt-0.5 flex min-w-0 gap-1">
-                      <span className="truncate">{premiere ? premiere.libelle : "Rien à signaler"}</span>
+                      <span className="truncate" title={premiere?.libelle}>{premiere ? premiere.libelle : "Rien à signaler"}</span>
                       {d.anomalies.length > 1 && (
                         <span className="shrink-0 text-gray-500">· et {plurielPoint(d.anomalies.length - 1)}</span>
                       )}
@@ -147,15 +148,15 @@ export function CabinetPortefeuille({
                   <dl className="w-full lg:contents grid grid-cols-3 gap-2 text-sm tabular-nums">
                     <div className="lg:text-right">
                       <dt className="lg:hidden text-[13px] text-gray-400">Factures du mois</dt>
-                      <dd className="text-gray-200 font-medium">{d.nbFacturesMois}</dd>
+                      <dd className={`font-medium ${tonMontant(d.nbFacturesMois, "text-gray-200")}`}>{d.nbFacturesMois}</dd>
                     </div>
                     <div className="lg:text-right">
                       <dt className="lg:hidden text-[13px] text-gray-400">CA HT du mois</dt>
-                      <dd className="text-gray-200 font-medium">{euros(d.caHtMois)}</dd>
+                      <dd className={`font-medium whitespace-nowrap ${tonMontant(d.caHtMois, "text-gray-200")}`}>{euros(d.caHtMois)}</dd>
                     </div>
                     <div className="lg:text-right">
                       <dt className="lg:hidden text-[13px] text-gray-400">CA HT {annee}</dt>
-                      <dd className="text-ink font-semibold">{euros(d.caHtAnnee)}</dd>
+                      <dd className={`font-semibold whitespace-nowrap ${tonMontant(d.caHtAnnee, "text-ink")}`}>{euros(d.caHtAnnee)}</dd>
                     </div>
                   </dl>
                   <svg className="hidden lg:block w-4 h-4 text-gray-600 group-hover:text-gray-300 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * Onglets de la fiche d'un dossier client, côté cabinet.
@@ -27,6 +27,35 @@ export type Onglet = {
 
 export function OngletsDossier({ onglets }: { onglets: Onglet[] }) {
   const [actif, setActif] = useState(onglets[0]?.id);
+  // Sur téléphone la rangée déborde : un fondu au bord droit montre qu'il
+  // reste des onglets, tant qu'on n'est pas arrivé au bout (11/12/2026).
+  const rangee = useRef<HTMLDivElement>(null);
+  const [reste, setReste] = useState(false);
+
+  useEffect(() => {
+    const el = rangee.current;
+    if (!el) return;
+    const mesurer = () => setReste(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    mesurer();
+    el.addEventListener("scroll", mesurer, { passive: true });
+    window.addEventListener("resize", mesurer);
+    return () => {
+      el.removeEventListener("scroll", mesurer);
+      window.removeEventListener("resize", mesurer);
+    };
+  }, []);
+
+  // L'onglet ouvert (par un lien #tva par exemple) est ramené dans la rangée.
+  useEffect(() => {
+    // Défilement horizontal seul : la page ne doit pas sauter vers le bas.
+    const el = rangee.current;
+    const choisi = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!el || !choisi) return;
+    if (choisi.offsetLeft < el.scrollLeft) el.scrollLeft = choisi.offsetLeft;
+    else if (choisi.offsetLeft + choisi.offsetWidth > el.scrollLeft + el.clientWidth) {
+      el.scrollLeft = choisi.offsetLeft + choisi.offsetWidth - el.clientWidth + 24;
+    }
+  }, [actif]);
 
   useEffect(() => {
     const lireHash = () => {
@@ -48,9 +77,12 @@ export function OngletsDossier({ onglets }: { onglets: Onglet[] }) {
   return (
     <div>
       <div
+        ref={rangee}
         role="tablist"
         aria-label="Sections du dossier"
-        className="flex gap-1 mb-6 border-b border-ds-border overflow-x-auto [scrollbar-width:none]"
+        className={`relative flex gap-1 mb-6 border-b border-ds-border overflow-x-auto [scrollbar-width:none] ${
+          reste ? "[mask-image:linear-gradient(to_right,black_80%,transparent)]" : ""
+        }`}
       >
         {onglets.map((o) => {
           const choisi = o.id === courant?.id;

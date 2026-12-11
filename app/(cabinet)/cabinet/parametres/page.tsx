@@ -30,7 +30,7 @@ export default async function CabinetParametres({ searchParams }: { searchParams
 
   return (
     <div className="w-full">
-      <div className="mb-10">
+      <div className="mb-6">
         <h1 className="titre-page">Paramètres</h1>
         <p className="sous-titre-page">Ce que vos clients voient de votre cabinet, et la forme de vos exports.</p>
       </div>

@@ -28,7 +28,8 @@ export default async function CabinetTva() {
       <div className="mb-6">
         <h1 className="titre-page">TVA à déclarer</h1>
         <p className="sous-titre-page">
-          Pour chaque dossier assujetti : la période close, prête à déclarer, et la période en cours.
+          TVA collectée par dossier assujetti, avoirs déduits : la période close est prête à déclarer, la
+          période en cours n&apos;est pas encore terminée.
         </p>
       </div>
       <CabinetCalendrierTva lignes={calendrier} />
