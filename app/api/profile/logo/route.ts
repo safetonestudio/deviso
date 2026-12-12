@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+const EXTENSIONS = new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/webp", "webp"],
+  ["image/svg+xml", "svg"],
+]);
+
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -25,11 +32,13 @@ export async function POST(req: NextRequest) {
   const file = formData.get("file") as File | null;
   if (!file) return NextResponse.json({ error: "Fichier manquant" }, { status: 400 });
 
-  const allowed = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"];
-  if (!allowed.includes(file.type)) return NextResponse.json({ error: "Format non supporté (PNG, JPG, WebP, SVG)" }, { status: 400 });
+  // L'extension vient du type vérifié, jamais du nom envoyé par l'appelant : un
+  // nom de fichier est un texte libre, il n'entre pas dans un chemin de stockage
+  // (garde : check:chemins).
+  const ext = EXTENSIONS.get(file.type);
+  if (!ext) return NextResponse.json({ error: "Format non supporté (PNG, JPG, WebP, SVG)" }, { status: 400 });
   if (file.size > 2 * 1024 * 1024) return NextResponse.json({ error: "Fichier trop lourd (max 2 Mo)" }, { status: 400 });
 
-  const ext = file.name.split(".").pop();
   const path = `logos/${user.id}.${ext}`;
   const buffer = Buffer.from(await file.arrayBuffer());
 
