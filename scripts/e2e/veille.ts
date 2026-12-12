@@ -93,7 +93,7 @@ if (existsSync(".env.local")) {
     const srcRoute = readFileSync("app/api/cron/veille/route.ts", "utf8");
     verifier("appliquerVeille retire les contrôles hors surveillance de l'état relu", /for \(const id of options\.horsSurveillance \?\? \[\]\) delete precedentes\[id\]/.test(srcAlerte));
     verifier("comptesReels écarte les raccordements de l'autre environnement", /if \(!estConnexionDeCetEnv\(c\.company_number_scheme \?\? null, sandbox\)\)/.test(srcControles));
-    verifier("la route transmet la liste à appliquerVeille", /horsSurveillance \}\)/.test(srcRoute) && /horsSurveillance = reels\.horsSurveillance/.test(srcRoute));
+    verifier("la route transmet la liste à appliquerVeille", /horsSurveillance \}\)/.test(srcRoute) && /horsSurveillance = \[\.\.\.reels\.horsSurveillance, \.\.\.ecarts\.horsSurveillance\]/.test(srcRoute));
   }
 
   // ── 2. La route, en mode essai ──────────────────────────────────────────────

@@ -22,7 +22,15 @@ type Admin = ReturnType<typeof createAdminClient>;
  */
 
 export type Niveau = "rouge" | "orange" | "vert";
-export type Anomalie = { niveau: "rouge" | "orange"; libelle: string };
+/**
+ * `code` et `nb` (12/12/2026) : la même détection sert au titulaire, qui voit
+ * ces points dans son « À faire » avec ses propres mots (lib/points-titulaire.ts).
+ * Seuls les points qu'un titulaire peut corriger portent un code.
+ */
+export type CodeAnomalie =
+  | "non_raccorde" | "non_joignable" | "echec_plateforme" | "tva_en_franchise" | "sans_periodicite"
+  | "regime_simplifie" | "siret_manquant" | "siret_invalide" | "tva_numero";
+export type Anomalie = { niveau: "rouge" | "orange"; libelle: string; code?: CodeAnomalie; nb?: number };
 
 /** Etat de conformite d'un dossier a la reforme de la facturation electronique. */
 export type Conformite = {
@@ -31,6 +39,12 @@ export type Conformite = {
   siretValide: boolean; // SIRET present et cle de Luhn correcte
   tvaConforme: boolean; // regime TVA et n° de TVA coherents
   pret: boolean; // tout vert : recoit et aucune donnee de reference fausse
+  /**
+   * Emission electronique, obligatoire au plus tard le 1er septembre 2027 pour
+   * les PME, TPE et micro-entreprises : ce qui manque au dossier pour emettre.
+   * Liste vide = pret. Rien a voir avec la reception, deja obligatoire.
+   */
+  manquesEmission: string[];
 };
 
 export type FactureCabinet = {
@@ -45,6 +59,7 @@ export type FactureCabinet = {
   tva_rate: number;
   items: unknown;
   invoice_type: string | null;
+  linked_invoice_id?: string | null;
   type_code: string | null;
   client_name: string | null;
   client_company: string | null;
@@ -84,7 +99,7 @@ export type SyntheseDossier = {
 };
 
 const COLONNES_FACTURES =
-  "id, user_id, invoice_number, issue_date, due_date, status, total_ht, total_ttc, tva_rate, items, invoice_type, type_code, client_name, client_company, client_siren, client_country, superpdp_status, superpdp_error, paid_at, updated_at, superpdp_invoice_id, superpdp_encaisse_at, operation_category, payment_on_debit, pointage_demande_at, pointage_demande_nb, pointage_pas_encore_at";
+  "id, user_id, invoice_number, issue_date, due_date, status, total_ht, total_ttc, tva_rate, items, invoice_type, linked_invoice_id, type_code, client_name, client_company, client_siren, client_country, superpdp_status, superpdp_error, paid_at, updated_at, superpdp_invoice_id, superpdp_encaisse_at, operation_category, payment_on_debit, pointage_demande_at, pointage_demande_nb, pointage_pas_encore_at";
 
 /** Seuil au-dela duquel un dossier sans facture est signale comme inactif. */
 export const JOURS_INACTIVITE = 45;
@@ -253,10 +268,34 @@ export function trousNumerotation(factures: FactureCabinet[]): { annee: number; 
   return out.sort((a, b) => b.annee - a.annee);
 }
 
+/**
+ * Prestation payée depuis plus de sept jours, transmise à la plateforme, dont
+ * l'encaissement n'est jamais parti. Partagé par la fiche du dossier et la
+ * veille (lib/veille/ecarts.ts).
+ */
+export function encaissementNonTransmis(
+  f: Pick<FactureCabinet, "status" | "superpdp_invoice_id" | "superpdp_encaisse_at" | "operation_category" | "payment_on_debit" | "paid_at">,
+  reference: Date,
+): boolean {
+  const septJours = new Date(reference.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+  return (
+    f.status === "paid" &&
+    !!f.superpdp_invoice_id &&
+    !f.superpdp_encaisse_at &&
+    f.operation_category !== "goods" &&
+    // TVA sur les débits : rien à déclarer, donc rien de manquant.
+    !f.payment_on_debit &&
+    !!f.paid_at &&
+    f.paid_at.slice(0, 10) < septJours
+  );
+}
+
 export async function syntheseDossiers(
   admin: Admin,
   ownerIds: string[],
   reference: Date = new Date(),
+  /** `achats: false` : sans la relecture des achats, pour l'Accueil du titulaire. */
+  options: { achats?: boolean } = {},
 ): Promise<SyntheseDossier[]> {
   if (ownerIds.length === 0) return [];
 
@@ -278,7 +317,7 @@ export async function syntheseDossiers(
   // Exercice en cours et précédent (clôture), sans appel à la BCE.
   const achatsAVerifier = new Map(
     await Promise.all(
-      ownerIds.map(async (id): Promise<[string, string[]]> => {
+      (options.achats === false ? [] : ownerIds).map(async (id): Promise<[string, string[]]> => {
         const lignes: string[] = [];
         for (const an of [annee, annee - 1]) {
           try {
@@ -315,15 +354,21 @@ export async function syntheseDossiers(
     };
 
     const anomalies: Anomalie[] = [];
+    // `nb` destiné au titulaire : ses factures récentes, pas encore corrigées.
+    // Une facture émise est figée, un avoir la corrige : sans ces bornes, le
+    // point resterait dans son « À faire » une fois le travail fait.
+    const limiteRecente = new Date(reference.getTime() - 60 * 86400000).toISOString().slice(0, 10);
+    const corrigees = new Set(emises.filter(estAvoir).map((f) => f.linked_invoice_id).filter(Boolean));
+    const aCorriger = (f: FactureCabinet) => f.issue_date >= limiteRecente && !corrigees.has(f.id);
     if (!raccorde) {
-      anomalies.push({ niveau: "rouge", libelle: "Non raccordé à une plateforme agréée (réception obligatoire depuis le 1er septembre 2026)" });
+      anomalies.push({ niveau: "rouge", code: "non_raccorde", libelle: "Non raccordé à une plateforme agréée (réception obligatoire depuis le 1er septembre 2026)" });
     }
     // Le statut officiel fait foi (lib/superpdp-statuts.ts, tableau 8 DGFiP) :
     // une facture refusee (fr:210), rejetee (fr:213) ou irrecevable est un
     // echec, au meme titre qu'une erreur technique de transmission.
     const enEchec = emises.filter((f) => f.superpdp_error || estEchecPlateforme(f.superpdp_status));
     if (enEchec.length > 0) {
-      anomalies.push({ niveau: "rouge", libelle: `${pluriel(enEchec.length, "facture")} ${accord(enEchec.length, "refusée")}, ${accord(enEchec.length, "rejetée")} ou en erreur à la plateforme` });
+      anomalies.push({ niveau: "rouge", code: "echec_plateforme", nb: enEchec.filter(aCorriger).length, libelle: `${pluriel(enEchec.length, "facture")} ${accord(enEchec.length, "refusée")}, ${accord(enEchec.length, "rejetée")} ou en erreur à la plateforme` });
     }
     const aSuivre = emises.filter((f) => !f.superpdp_error && estASuivrePlateforme(f.superpdp_status));
     if (aSuivre.length > 0) {
@@ -356,19 +401,19 @@ export async function syntheseDossiers(
       const avecTva = annee_.filter((f) => !estAvoir(f) && factureAvecTva(f));
       if (avecTva.length > 0) {
         tvaRegimeOk = false;
-        anomalies.push({ niveau: "rouge", libelle: `${pluriel(avecTva.length, "facture")} avec TVA alors que le dossier est en franchise en base (art. 293 B CGI)` });
+        anomalies.push({ niveau: "rouge", code: "tva_en_franchise", nb: avecTva.filter(aCorriger).length, libelle: `${pluriel(avecTva.length, "facture")} avec TVA alors que le dossier est en franchise en base (art. 293 B CGI)` });
       }
     } else if (!p?.tva_periodicite) {
       // Assujetti sans periodicite : impossible de savoir quand il declare.
       tvaRegimeOk = false;
-      anomalies.push({ niveau: "orange", libelle: "Assujetti à la TVA sans périodicité de déclaration renseignée" });
+      anomalies.push({ niveau: "orange", code: "sans_periodicite", libelle: "Assujetti à la TVA sans périodicité de déclaration renseignée" });
     }
     // Régime simplifié de TVA supprimé au 1er janvier 2027 (art. 38 LF 2025) :
     // le dossier passe d'office au trimestriel. Signalé dès novembre 2026 pour
     // que la périodicité soit mise à jour (le calendrier, lib/cabinet-tva-
     // calendrier.ts, applique déjà le trimestriel à partir de 2027).
     if (p?.tva_regime !== "franchise" && p?.tva_periodicite === "simplified" && aujourdhui >= "2026-11-01") {
-      anomalies.push({ niveau: "orange", libelle: "Régime simplifié de TVA supprimé au 1er janvier 2027 : passer en déclaration trimestrielle" });
+      anomalies.push({ niveau: "orange", code: "regime_simplifie", libelle: "Régime simplifié de TVA supprimé au 1er janvier 2027 : passer en déclaration trimestrielle" });
     }
 
     // Donnees de reference : un SIRET faux, un n° de TVA incoherent, ou une
@@ -376,12 +421,12 @@ export async function syntheseDossiers(
     // plateforme. C'est la premiere chose que craint un cabinet avant la reforme.
     const siretOk = siretValide(p?.siret);
     if (!p?.siret) {
-      anomalies.push({ niveau: "orange", libelle: "SIRET manquant" });
+      anomalies.push({ niveau: "orange", code: "siret_manquant", libelle: "SIRET manquant" });
     } else if (!siretOk) {
-      anomalies.push({ niveau: "orange", libelle: "SIRET invalide (clé de contrôle) : risque de rejet des factures" });
+      anomalies.push({ niveau: "orange", code: "siret_invalide", libelle: "SIRET invalide (clé de contrôle) : risque de rejet des factures" });
     }
     if (raccorde && !joignable) {
-      anomalies.push({ niveau: "rouge", libelle: "Raccordé mais pas joignable à l'annuaire : l'entreprise ne peut pas recevoir de factures" });
+      anomalies.push({ niveau: "rouge", code: "non_joignable", libelle: "Raccordé mais pas joignable à l'annuaire : l'entreprise ne peut pas recevoir de factures" });
     }
     const sirenP = toSiren(p?.siret);
     const tvaNum = (p?.tva_number ?? "").replace(/\s/g, "").toUpperCase();
@@ -391,9 +436,18 @@ export async function syntheseDossiers(
       else if (sirenP && tvaNum.slice(-9) !== sirenP) tvaNumIncoherent = true;
     }
     if (tvaNumIncoherent) {
-      anomalies.push({ niveau: "orange", libelle: "N° de TVA incohérent avec le SIREN" });
+      anomalies.push({ niveau: "orange", code: "tva_numero", libelle: "N° de TVA incohérent avec le SIREN" });
     }
 
+    // Ce qui manque pour EMETTRE. Clients comptes une fois chacun : une facture
+    // emise est figee, c'est la fiche du client qu'il faut completer.
+    const clientsSansSiren = new Set(sansSiren.map((f) => (f.client_company || f.client_name || f.id).trim().toLowerCase())).size;
+    const manquesEmission = [
+      ...(raccorde ? [] : ["raccordement à une plateforme"]),
+      ...(p?.siret && siretOk ? [] : ["SIRET"]),
+      ...(tvaRegimeOk && !tvaNumIncoherent ? [] : ["régime ou n° de TVA"]),
+      ...(clientsSansSiren > 0 ? [`SIREN de ${pluriel(clientsSansSiren, "client")}`] : []),
+    ];
     // Etat de conformite reforme, pour le tableau de bord du cabinet.
     const conformite = {
       raccordePA: raccorde,
@@ -401,6 +455,7 @@ export async function syntheseDossiers(
       siretValide: !!p?.siret && siretOk,
       tvaConforme: tvaRegimeOk && !tvaNumIncoherent,
       pret: joignable && !!p?.siret && siretOk && tvaRegimeOk && !tvaNumIncoherent,
+      manquesEmission,
     };
     if (impayes.nb > 0) {
       anomalies.push({ niveau: "orange", libelle: `${pluriel(impayes.nb, "facture")} ${accord(impayes.nb, "échue")} non ${accord(impayes.nb, "payée")}` });
@@ -427,18 +482,7 @@ export async function syntheseDossiers(
     // services, c'est lui qui rend la TVA exigible côté administration. La
     // synchronisation le retente pendant sept jours (lib/superpdp-sync.ts) ;
     // au-delà, il faut une intervention, d'où l'alerte au cabinet (20/11/2026).
-    const septJours = new Date(reference.getTime() - 7 * 86400000).toISOString().slice(0, 10);
-    const encaissementManquant = emises.filter(
-      (f) =>
-        f.status === "paid" &&
-        !!f.superpdp_invoice_id &&
-        !f.superpdp_encaisse_at &&
-        f.operation_category !== "goods" &&
-        // TVA sur les débits : rien à déclarer, donc rien de manquant.
-        !f.payment_on_debit &&
-        !!f.paid_at &&
-        f.paid_at.slice(0, 10) < septJours,
-    );
+    const encaissementManquant = emises.filter((f) => encaissementNonTransmis(f, reference));
     if (encaissementManquant.length > 0) {
       anomalies.push({
         niveau: "orange",

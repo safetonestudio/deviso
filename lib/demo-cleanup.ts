@@ -83,6 +83,10 @@ export async function purgeExpiredDemoAccounts(
   const expired = (data.users ?? []).filter((u) => {
     if (!u.email?.endsWith("@deviso.internal")) return false;
     if (u.created_at < limiteAge) return true; // trop vieux, même actif
+    // Né après la lecture des vivants, ou profil pas encore écrit : il n'a pas
+    // eu le temps de donner signe de vie. Sans cette garde, une démo lancée au
+    // même instant qu'un ménage était effacée aussitôt (constaté le 12/12/2026).
+    if (new Date(u.created_at).getTime() >= maintenant - DEMO_IDLE_MS) return false;
     return !idsVivants.has(u.id); // plus de signe de vie
   });
 

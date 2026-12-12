@@ -25,7 +25,7 @@ export default async function CabinetConformitePage() {
       <div className="mb-6">
         <h1 className="titre-page">Conformité réforme</h1>
         <p className="sous-titre-page">
-          Qui peut émettre et recevoir des factures électroniques conformes, dossier par dossier.
+          Qui reçoit déjà des factures électroniques, et qui sera prêt à en émettre au 1er septembre 2027.
         </p>
       </div>
       <CabinetConformite lignes={lignes} />

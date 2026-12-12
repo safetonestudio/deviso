@@ -10,6 +10,7 @@ type Conformite = {
   siretValide: boolean;
   tvaConforme: boolean;
   pret: boolean;
+  manquesEmission: string[];
 };
 type Ligne = { id: string; nom: string; conformite: Conformite };
 
@@ -34,6 +35,7 @@ export function CabinetConformite({ lignes }: { lignes: Ligne[] }) {
   const router = useRouter();
   if (lignes.length === 0) return null;
   const prets = lignes.filter((l) => l.conformite.pret).length;
+  const emettent = lignes.filter((l) => l.conformite.manquesEmission.length === 0).length;
 
   return (
     <div className="carte mb-6 overflow-hidden">
@@ -47,6 +49,15 @@ export function CabinetConformite({ lignes }: { lignes: Ligne[] }) {
           <span className="tabular-nums">{prets} / {lignes.length}</span> prêts
         </Etat>
       </div>
+      <div className="px-4 py-3 border-b border-ds-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="text-[13px] text-gray-400 max-w-[70ch]">
+          Au plus tard le 1er&nbsp;septembre&nbsp;2027, les PME, TPE et micro-entreprises devront aussi émettre
+          leurs factures en électronique.
+        </p>
+        <Etat ton={emettent === lignes.length ? "vert" : "orange"}>
+          <span className="tabular-nums">{emettent} / {lignes.length}</span> prêts à émettre
+        </Etat>
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -57,6 +68,7 @@ export function CabinetConformite({ lignes }: { lignes: Ligne[] }) {
               <th className="px-4 py-2.5 font-semibold text-center">SIRET</th>
               <th className="px-4 py-2.5 font-semibold text-center">TVA</th>
               <th className="px-4 py-2.5 font-semibold">Statut</th>
+              <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Émission 2027</th>
             </tr>
           </thead>
           <tbody>
@@ -73,6 +85,11 @@ export function CabinetConformite({ lignes }: { lignes: Ligne[] }) {
                 <td className="px-4 py-2 text-center"><div className="flex justify-center"><Pastille ok={l.conformite.tvaConforme} /></div></td>
                 <td className="px-4 py-2">
                   {l.conformite.pret ? <Etat ton="vert">Prêt</Etat> : <Etat ton="orange">À régulariser</Etat>}
+                </td>
+                <td className="px-4 py-2 text-[13px] text-gray-400 min-w-[220px]">
+                  {l.conformite.manquesEmission.length === 0
+                    ? <Etat ton="vert">Prêt</Etat>
+                    : <>Il manque : {l.conformite.manquesEmission.join(", ")}</>}
                 </td>
               </tr>
             ))}
