@@ -270,7 +270,28 @@ const liste = Array.isArray(factures.corps) ? factures.corps : [];
 const emise = liste.find((f) => ["sent", "paid", "overdue"].includes(f.status) && f.invoice_number);
 const payee = liste.find((f) => f.status === "paid");
 const brouillon = liste.find((f) => f.status === "draft");
-const envoyee = liste.find((f) => f.status === "sent" && !f.superpdp_invoice_id && !f.chorus_pro_ref);
+// Facture « envoyée » pas encore transmise : la démonstration transmet toutes
+// les siennes dès sa création, un compte neuf n'en a donc aucune. Le test crée
+// la sienne par l'application, au lieu de compter sur le reste d'une autre suite.
+const estEnvoyeeNonTransmise = (f) => f.status === "sent" && !f.superpdp_invoice_id && !f.chorus_pro_ref;
+let envoyee = liste.find(estEnvoyeeNonTransmise);
+if (!envoyee) {
+  const jour = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const creee = await titulaire.call("/api/invoices", { method: "POST", body: JSON.stringify({
+    client_name: "Client Matrice", client_company: "Matrice Test SARL", client_email: "client-matrice@example.com",
+    client_street: "1 rue Test", client_postcode: "33000", client_city: "Bordeaux", client_siren: "552100554",
+    seller_company: "Studio", seller_siren: "103340857", seller_street: "2 rue B", seller_postcode: "33170", seller_city: "Gradignan",
+    items: [{ description: "Prestation", quantity: 1, unit: "forfait", unit_price: 60, total: 60, nature: "services" }],
+    total_ht: 60, tva_rate: 0, total_ttc: 60, issue_date: jour, due_date: jour,
+    operation_category: "services", type_code: "380", invoice_type: "standard",
+  }) });
+  const id = creee.body?.invoice?.id;
+  const envoi = id ? await titulaire.call(`/api/invoices/${id}/send-email`, { method: "POST" }) : null;
+  const relue = id ? (await rest(ROLES.t.jeton, `invoices?id=eq.${id}&select=*`)).corps?.[0] : null;
+  envoyee = relue && estEnvoyeeNonTransmise(relue) ? relue : undefined;
+  verifier("préalable : facture envoyée et non transmise créée pour le test", Boolean(envoyee),
+    `création HTTP ${creee.status}, envoi HTTP ${envoi?.status}, statut ${relue?.status}`);
+}
 
 async function tenter(intitule, role, f, modif) {
   if (!f) { verifier(`${intitule} (aucune facture à viser)`, false, "jeu de démonstration sans cas"); return; }
