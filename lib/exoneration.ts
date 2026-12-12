@@ -54,7 +54,9 @@ import { CODES_UE, estFrance } from "./territoires.ts";
  *
  * ── Comment le régime du vendeur est déterminé ──────────────────────────────
  *
- * Par la présence d'un numéro de TVA intracommunautaire sur la facture
+ * Depuis le 11/12/2026 : par le régime du profil, figé sur la facture par la
+ * base (`seller_tva_regime`, migration 20261211_regime_tva_vendeur.sql). Pour
+ * les factures plus anciennes, qui ne le portent pas, comme avant : par la présence d'un numéro de TVA intracommunautaire sur la facture
  * (`seller_tva_number`). C'est un indice, pas une preuve, mais c'en est un bon :
  * une entreprise en franchise en base n'en a pas, c'est la définition même du
  * régime, et le profil Deviso ne le renseigne que pour les assujettis. À
@@ -83,6 +85,13 @@ export function motifExoneration(facture: {
   client_country?: string | null;
   client_vat_number?: string | null;
   seller_tva_number?: string | null;
+  /**
+   * Régime de TVA du vendeur figé sur la facture à son émission
+   * (`invoices.seller_tva_regime`, copié du profil par la base, 11/12/2026).
+   * Quand il est connu, c'est lui qui décide de la franchise, pas la présence
+   * d'un numéro de TVA. Absent (factures plus anciennes) : l'indice du numéro.
+   */
+  seller_tva_regime?: string | null;
   /** Nature déduite des lignes (lib/nature-operation.ts). Absente : on ne devine pas. */
   operation_category?: "goods" | "services" | "mixed" | null;
 }): MotifExoneration {
@@ -90,7 +99,12 @@ export function motifExoneration(facture: {
   if ((facture.tva_rate ?? 0) > 0) return { categorie: "S", mention: "", certaine: true };
 
   const pays = (facture.client_country ?? "").trim().toUpperCase();
-  const vendeurAssujetti = Boolean(facture.seller_tva_number?.trim());
+  // Le régime figé sur la facture prime : une micro-entreprise en franchise
+  // peut avoir un numéro de TVA (achats de services dans l'UE, art. 286 ter),
+  // et un assujetti peut ne pas avoir saisi le sien. L'indice du numéro ne
+  // sert plus qu'aux factures émises avant que le régime y soit figé.
+  const regime = facture.seller_tva_regime?.trim() || null;
+  const vendeurAssujetti = regime ? regime !== "franchise" : Boolean(facture.seller_tva_number?.trim());
   const clientIntracom = Boolean(facture.client_vat_number?.trim());
   const nature = facture.operation_category ?? null;
   const natureInconnue = {
@@ -194,8 +208,8 @@ export function motifExoneration(facture: {
     mention: "TVA non applicable",
     certaine: false,
     manque:
-      "le motif de l'absence de TVA. Votre profil porte un numéro de TVA : vous n'êtes " +
-      "donc pas en franchise en base, et une facture à 0 % doit indiquer sur quel " +
+      "le motif de l'absence de TVA. Vous n'êtes pas en franchise en base (régime de " +
+      "TVA de votre profil, ou numéro de TVA) : une facture à 0 % doit indiquer sur quel " +
       "fondement (autoliquidation, exonération…). Renseignez-le dans les notes de la facture",
   };
 }

@@ -1,4 +1,4 @@
-import { ecrituresComptables, type AchatExport, type FactureExport, type LigneEcriture, type MouvementOuVersementCarte } from "./exports-comptables";
+import { ecrituresComptables, type AchatExport, type FactureExport, type LigneEcriture, type MouvementOuVersementCarte, type PeriodeExercice } from "./exports-comptables";
 import { PLAN_PAR_DEFAUT, type PlanComptesFec } from "./plan-comptes-fec";
 
 /**
@@ -78,11 +78,13 @@ export type OptionsQuadra = {
   plan?: PlanComptesFec;
   /** Nom du PDF joint (8 + 3 caractères) par numéro de facture, placé à côté du fichier. */
   pieces?: Map<string, string>;
+  /** Exercice : chaque ecriture est retenue sur sa date (voir ecrituresComptables). */
+  periode?: PeriodeExercice;
 };
 
 export function genererQuadra(invoices: FactureExport[], options: OptionsQuadra = {}, achats: AchatExport[] = [], versementsCarte: MouvementOuVersementCarte[] = []): string {
   const plan = options.plan ?? PLAN_PAR_DEFAUT;
-  const ecritures = ecrituresComptables(invoices, plan, achats, versementsCarte);
+  const ecritures = ecrituresComptables(invoices, plan, achats, options.periode, versementsCarte);
   const sortie: string[] = [];
 
   // Enregistrements C : un par client (type C, collectif 411) et par

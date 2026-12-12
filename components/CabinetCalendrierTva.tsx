@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { euros } from "@/lib/format";
+import { tonMontant } from "@/components/cabinet/Blocs";
 
 // Forme locale : composant envoye au navigateur, aucun import du code serveur
 // cabinet (check:cabinet, regle 7).
@@ -33,6 +34,10 @@ export function CabinetCalendrierTva({ lignes }: { lignes: Ligne[] }) {
   const router = useRouter();
   const assujettis = lignes.filter((l) => !l.franchise);
   const franchises = lignes.filter((l) => l.franchise);
+  // Totaux : seulement les dossiers dont l'échéance est calculée (périodicité connue).
+  const calcules = assujettis.filter((l) => l.periodicite);
+  const totalADeclarer = calcules.reduce((s, l) => s + (l.aDeclarer?.tva ?? 0), 0);
+  const totalEnCours = calcules.reduce((s, l) => s + (l.enCours?.tva ?? 0), 0);
 
   if (assujettis.length === 0) {
     return (
@@ -47,14 +52,9 @@ export function CabinetCalendrierTva({ lignes }: { lignes: Ligne[] }) {
   }
 
   return (
+    // Le titre et l'explication sont portés par la page (11/12/2026 : le cadre
+    // les répétait presque mot pour mot).
     <div className="carte mb-6 overflow-hidden">
-      <div className="p-4 border-b border-ds-border">
-        <h2 className="text-ink font-semibold">TVA à déclarer par dossier</h2>
-        <p className="text-sm text-gray-400 mt-0.5">
-          TVA collectée (avoirs déduits), prête pour la déclaration. La période close est à déclarer ;
-          la période en cours n&apos;est pas encore terminée.
-        </p>
-      </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -74,14 +74,14 @@ export function CabinetCalendrierTva({ lignes }: { lignes: Ligne[] }) {
                 onClick={() => router.push(`/cabinet/${l.id}`)}
                 className="border-b border-ds-border last:border-0 cursor-pointer hover:bg-ds-elevated transition-colors"
               >
-                <td className="px-4 py-2 text-ink font-medium">{l.nom}</td>
-                <td className="px-4 py-2 text-gray-400">{l.periodicite ? LIBELLE[l.periodicite] : "À renseigner"}</td>
+                <td className="px-4 py-2 text-ink font-medium whitespace-nowrap">{l.nom}</td>
+                <td className="px-4 py-2 text-gray-400 whitespace-nowrap">{l.periodicite ? LIBELLE[l.periodicite] : "À renseigner"}</td>
                 {l.periodicite ? (
                   <>
-                    <td className="px-4 py-2 text-gray-300">{cap(l.aDeclarer?.libelle ?? "")}</td>
-                    <td className="px-4 py-2 text-right text-ink font-semibold">{euros(l.aDeclarer?.tva ?? 0)}</td>
-                    <td className="px-4 py-2 text-gray-400">{cap(l.enCours?.libelle ?? "")}</td>
-                    <td className="px-4 py-2 text-right text-gray-400">{euros(l.enCours?.tva ?? 0)}</td>
+                    <td className="px-4 py-2 text-gray-300 whitespace-nowrap">{cap(l.aDeclarer?.libelle ?? "")}</td>
+                    <td className={`px-4 py-2 text-right font-semibold tabular-nums whitespace-nowrap ${tonMontant(l.aDeclarer?.tva ?? 0, "text-ink")}`}>{euros(l.aDeclarer?.tva ?? 0)}</td>
+                    <td className="px-4 py-2 text-gray-400 whitespace-nowrap">{cap(l.enCours?.libelle ?? "")}</td>
+                    <td className={`px-4 py-2 text-right tabular-nums whitespace-nowrap ${tonMontant(l.enCours?.tva ?? 0, "text-gray-300")}`}>{euros(l.enCours?.tva ?? 0)}</td>
                   </>
                 ) : (
                   <td className="px-4 py-2 text-amber-400" colSpan={4}>
@@ -91,6 +91,16 @@ export function CabinetCalendrierTva({ lignes }: { lignes: Ligne[] }) {
               </tr>
             ))}
           </tbody>
+          {calcules.length > 1 && (
+            <tfoot>
+              <tr className="border-t-2 border-gray-500 bg-ds-elevated/60 font-semibold text-ink">
+                <td className="px-4 py-2.5" colSpan={3}>Total du portefeuille</td>
+                <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">{euros(totalADeclarer)}</td>
+                <td />
+                <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">{euros(totalEnCours)}</td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
       {franchises.length > 0 && (

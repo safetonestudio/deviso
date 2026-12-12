@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { Pastille as Etat } from "@/components/cabinet/Blocs";
 
 // Forme locale : composant navigateur, aucun import du code serveur cabinet.
 type Conformite = {
@@ -36,17 +37,15 @@ export function CabinetConformite({ lignes }: { lignes: Ligne[] }) {
 
   return (
     <div className="carte mb-6 overflow-hidden">
-      <div className="p-4 border-b border-ds-border flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h2 className="text-ink font-semibold">Conformité à la réforme</h2>
-          <p className="text-sm text-gray-400 mt-0.5">
-            Qui peut émettre et recevoir des factures électroniques conformes. Après la fin de la tolérance
-            (31 décembre 2026), une facture non conforme coûte 50 € (plafond 15 000 €/an).
-          </p>
-        </div>
-        <span className={`text-sm font-semibold ${prets === lignes.length ? "text-emerald-400" : "text-amber-400"}`}>
-          {prets}/{lignes.length} prêts
-        </span>
+      {/* Le titre est porté par la page ; le cadre garde ce qu'elle ne dit pas. */}
+      <div className="px-4 py-3 border-b border-ds-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="text-[13px] text-gray-400 max-w-[70ch]">
+          Après la fin de la tolérance (31&nbsp;décembre&nbsp;2026), une facture non conforme coûte 50&nbsp;€
+          (plafond 15&nbsp;000&nbsp;€ par an).
+        </p>
+        <Etat ton={prets === lignes.length ? "vert" : "orange"}>
+          <span className="tabular-nums">{prets} / {lignes.length}</span> prêts
+        </Etat>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -67,17 +66,13 @@ export function CabinetConformite({ lignes }: { lignes: Ligne[] }) {
                 onClick={() => router.push(`/cabinet/${l.id}`)}
                 className="border-b border-ds-border last:border-0 cursor-pointer hover:bg-ds-elevated transition-colors"
               >
-                <td className="px-4 py-2 text-ink font-medium">{l.nom}</td>
+                <td className="px-4 py-2 text-ink font-medium whitespace-nowrap">{l.nom}</td>
                 <td className="px-4 py-2 text-center"><div className="flex justify-center"><Pastille ok={l.conformite.raccordePA} /></div></td>
                 <td className="px-4 py-2 text-center"><div className="flex justify-center"><Pastille ok={l.conformite.joignableAnnuaire} /></div></td>
                 <td className="px-4 py-2 text-center"><div className="flex justify-center"><Pastille ok={l.conformite.siretValide} /></div></td>
                 <td className="px-4 py-2 text-center"><div className="flex justify-center"><Pastille ok={l.conformite.tvaConforme} /></div></td>
                 <td className="px-4 py-2">
-                  {l.conformite.pret ? (
-                    <span className="text-xs px-2 py-0.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">Prêt</span>
-                  ) : (
-                    <span className="text-xs px-2 py-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-400">À régulariser</span>
-                  )}
+                  {l.conformite.pret ? <Etat ton="vert">Prêt</Etat> : <Etat ton="orange">À régulariser</Etat>}
                 </td>
               </tr>
             ))}

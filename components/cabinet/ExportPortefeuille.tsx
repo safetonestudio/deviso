@@ -23,12 +23,15 @@ export function ExportPortefeuille({
   annee,
   logiciel,
   pdfDefaut,
+  sansBanqueDefaut,
 }: {
   dossiers: DossierExport[];
   annee: number;
   /** Logiciel de production choisi dans les paramètres du cabinet (null : FEC standard). */
   logiciel: string | null;
   pdfDefaut: boolean;
+  /** Réglage « Je reçois déjà la banque de mes clients ». */
+  sansBanqueDefaut: boolean;
 }) {
   const choisi = logicielParId(logiciel);
   const formatEcritures = formatDuLogiciel(logiciel);
@@ -40,6 +43,7 @@ export function ExportPortefeuille({
   const [portee, setPortee] = useState<"tout" | "choix">("tout");
   const [choix, setChoix] = useState<Set<string>>(new Set());
   const [avecPdf, setAvecPdf] = useState(pdfDefaut);
+  const [sansBanque, setSansBanque] = useState(sansBanqueDefaut);
   const boite = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -74,9 +78,13 @@ export function ExportPortefeuille({
   const alertesAJour = alertes && alertes.cle === cleAlertes ? alertes : null;
   const nbAlertes = (alertesAJour?.dossiers ?? []).reduce((n, d) => n + d.aVerifier.length + d.nonRepris.length, 0);
   const lien =
-    `/api/cabinet/export?format=${format}&year=${an}` + (ids.length ? `&clients=${ids.join(",")}` : "") + (pdf ? "&pdf=1" : "");
+    `/api/cabinet/export?format=${format}&year=${an}` + (ids.length ? `&clients=${ids.join(",")}` : "") + (pdf ? "&pdf=1" : "") +
+    (type === "ecritures" ? `&banque=${sansBanque ? 0 : 1}` : "");
+  const avecListe = type === "ecritures" && sansBanque;
   const fichier = pdf
-    ? `une archive zip, le fichier ${nomFormat} et les PDF des factures de chaque dossier`
+    ? `une archive zip, le fichier ${nomFormat}${avecListe ? ", la liste des factures payées" : ""} et les PDF des factures de chaque dossier`
+    : avecListe
+      ? `une archive zip, le fichier ${nomFormat} et la liste des factures payées${nb > 1 ? " de chaque dossier" : ""}`
     : nb === 1
       ? `un fichier ${type === "csv" ? "CSV" : nomFormat}`
       : `une archive zip, un fichier ${type === "csv" ? "CSV" : nomFormat} par dossier`;
@@ -182,6 +190,23 @@ export function ExportPortefeuille({
                       {formatEcritures === "quadra"
                         ? "Chaque PDF est cité dans son écriture : Quadra le rattache s'il reste à côté du fichier."
                         : "Chaque PDF porte le numéro de sa pièce dans le FEC : votre logiciel les rattache aux écritures."}
+                    </span>
+                  </span>
+                </label>
+              )}
+
+              {type === "ecritures" && (
+                <label className="flex items-start gap-3 rounded-xl border border-ds-border p-3.5 cursor-pointer hover:border-gray-600 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={sansBanque}
+                    onChange={(e) => setSansBanque(e.target.checked)}
+                    className="mt-0.5 accent-indigo-500"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium text-ink">Je reçois déjà la banque</span>
+                    <span className="block text-[13px] text-gray-400 mt-0.5">
+                      Pas d&apos;écritures de banque, pour éviter les doublons avec votre relevé. La liste des factures payées est jointe.
                     </span>
                   </span>
                 </label>

@@ -44,7 +44,7 @@ export type DevisTb = {
 
 /** Colonnes à lire pour ces calculs (une seule chaîne littérale : typage supabase-js). */
 export const CHAMPS_FACTURES_TB =
-  "id, invoice_number, client_name, client_company, status, invoice_type, total_ht, total_ttc, paid_at, issue_date, due_date, created_at, proposal_id, payment_mode, operation_category, items, tva_rate, last_reminder_sent_at, reminder_count";
+  "id, invoice_number, client_name, client_company, status, invoice_type, total_ht, total_ttc, paid_at, updated_at, issue_date, due_date, created_at, proposal_id, payment_mode, operation_category, payment_on_debit, type_code, items, tva_rate, last_reminder_sent_at, reminder_count";
 export const CHAMPS_DEVIS_TB =
   "id, title, client_name, client_company, status, total_ht, total_ttc, created_at, viewed_at, signed_at, valid_until, reminder_count";
 

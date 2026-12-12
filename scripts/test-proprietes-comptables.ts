@@ -25,6 +25,9 @@
  *   V8  TVA en attente restante (44574) = TVA sur encaissements des impayés
  *   V9  Quadra = FEC : mêmes soldes par compte, au centime
  *   V10 numérotation continue par journal, dates dans l'ordre
+ *   V11 export sans la banque : ni 512 ni lettre, client dû de son TTC,
+ *       mêmes produits et même TVA (exigible, en attente) qu'avec la banque,
+ *       FEC et Quadra équilibrés, numérotation continue
  * ACHATS
  *   A1  aucune exception, chaque écriture équilibrée (FEC et Quadra)
  *   A2  achat ordinaire : fournisseur = TTC, charge = HT, TVA déductible = TVA
@@ -37,7 +40,7 @@
  * à l'autre dans des écritures qui restent équilibrées, deux numéros
  * d'écriture permutés, une ligne déséquilibrée, un montant Quadra et une
  * ventilation convertie faussés) sur des COPIES des fichiers. Il EXIGE que
- * chacune des familles V2 à V10 et A1 à A5 échoue, et sort en code 1 en
+ * chacune des familles V2 à V11 et A1 à A5 échoue, et sort en code 1 en
  * nommant celles qui n'ont pas été détectées : un test qui ne voit pas une
  * faute fabriquée est aveugle sur cette famille.
  *
@@ -295,6 +298,26 @@ for (let k = 0; k < N; k++) {
     regle("V9 Quadra = FEC par compte", (soldesQ.get(cle) ?? 0) === (soldesF.get(cle) ?? 0), () => `${cle} : Quadra ${soldesQ.get(cle)} c, FEC ${soldesF.get(cle)} c`);
   }
 
+  // V11 : sans les écritures de banque, tout le reste est identique.
+  try {
+    const plan = { ...P, sansBanque: true };
+    let fecSb = genererFec(docs, plan);
+    if (CONTRE) fecSb = deplacerUnCentime(fecSb, [P.tvaCollectee], [P.tvaNonExigible], (r) => r[0] === P.journalOd);
+    const sb = lireFec(fecSb);
+    const qSb = lireQuadra(genererQuadra(docs, { plan }));
+    regle("V11 sans banque : ni 512 ni lettre", !sb.some((l) => l.compte === P.banque || l.journal === P.journalBanque || l.lettre), () => "écriture de banque ou lettre");
+    regle("V11 sans banque : client = Σ TTC", solde(sb, (l) => l.compte === P.clients) === docs.reduce((s, d) => s + sens(d) * c(d.total_ttc ?? 0), 0), () => "solde 411");
+    for (const x of [P.ventesServices, P.ventesBiens, P.tvaCollectee, P.tvaNonExigible]) {
+      regle("V11 sans banque : mêmes produits et TVA", solde(sb, (l) => l.compte === x) === solde(lireFec(genererFec(docs)), (l) => l.compte === x), () => `${x}`);
+    }
+    for (const num of new Set(sb.map((l) => l.num))) regle("V11 sans banque : écriture équilibrée", solde(sb, (l) => l.num === num) === 0, () => num);
+    regle("V11 sans banque : Quadra équilibré, sans 512", qSb.reduce((s, m) => s + (m.sens === "D" ? m.montant : -m.montant), 0) === 0 && !qSb.some((m) => m.compte.startsWith(P.banque)), () => "Quadra");
+    const ods = [...new Set(sb.filter((l) => l.journal === P.journalOd).map((l) => l.num))];
+    regle("V11 sans banque : numérotation continue", ods.every((x, i) => x === `${P.journalOd}${String(i + 1).padStart(6, "0")}`), () => ods.join(" "));
+  } catch (e) {
+    regle("V11 sans banque : export sans exception", false, () => (e as Error).message);
+  }
+
   // V10 : numéros continus par journal, dans l'ordre des dates. Lu dans le FEC
   // produit, puis dans l'ordre calculé par l'export.
   const fecParJournal = new Map<string, { num: string; date: string }[]>();
@@ -435,7 +458,7 @@ for (let k = 0; k < N; k++) {
 }
 
 // ── Bilan ───────────────────────────────────────────────────────────────────
-const FAMILLES_EXIGEES = ["V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "A1", "A2", "A3", "A4", "A5"];
+const FAMILLES_EXIGEES = ["V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "V11", "A1", "A2", "A3", "A4", "A5"];
 const famille = (nom: string) => nom.split(" ")[0];
 if (CONTRE) {
   const vues = new Set([...echecs.keys()].map(famille));

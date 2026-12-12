@@ -7,6 +7,8 @@ import { dossiersDuCabinet } from "@/lib/cabinet-acces";
 import { syntheseDossiers, lireFacturesDossiers } from "@/lib/cabinet-dossiers";
 import { calendrierTva } from "@/lib/cabinet-tva-calendrier";
 import { euros } from "@/lib/format";
+import { Bande, Carte, Vide } from "@/components/tableau-de-bord/Blocs";
+import { ETAT_DOSSIER, Pastille, montantSeul } from "@/components/cabinet/Blocs";
 
 export const metadata: Metadata = { title: "Accueil cabinet" };
 export const dynamic = "force-dynamic";
@@ -67,110 +69,110 @@ export default async function CabinetAccueil() {
           </p>
         </div>
       ) : (
-        <>
-          {/* Synthèse : ce qui demande votre attention, et où le traiter. */}
-          <section className="carte carte-heros p-5 sm:p-6 mb-6 grid gap-6 lg:grid-cols-[1.1fr_1fr] items-center">
-            <div className="min-w-0">
-              <div className="text-[13px] font-medium text-gray-300">
-                {pl(dossiers.length, "dossier")} suivi{dossiers.length > 1 ? "s" : ""}
-              </div>
-              <div className="mt-2 flex items-baseline gap-3 flex-wrap">
-                <span className={`font-semibold leading-none tracking-[-0.02em] text-[44px] sm:text-[52px] tabular-nums ${rouges ? "text-ink" : "text-emerald-400"}`}>
-                  {rouges}
-                </span>
-                <span className="text-lg text-gray-300">
-                  {rouges ? `dossier${rouges > 1 ? "s" : ""} demande${rouges > 1 ? "nt" : ""} une action` : "aucun dossier bloqué"}
-                </span>
-              </div>
-              <p className="mt-3 text-[13px] text-gray-400">
-                {oranges ? `${oranges} ${oranges > 1 ? "autres dossiers" : "autre dossier"} à surveiller. ` : ""}
-                CA HT cumulé en {moisLibelle} : <span className="text-gray-200 font-medium tabular-nums">{euros(caMois)}</span>
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Link href="/cabinet/tva" className="group rounded-xl border border-ds-border bg-ds-bg/60 p-4 hover:border-gray-600 transition-colors">
-                <div className="text-[13px] text-gray-300">TVA à déclarer</div>
-                <div className="mt-1 text-xl font-semibold text-ink tabular-nums">{euros(tvaTotale)}</div>
-                <div className="mt-1 text-[13px] text-gray-400 group-hover:text-gray-200 transition-colors">
-                  {tvaADeclarer.length ? `${pl(tvaADeclarer.length, "dossier")}, période close →` : "Rien à déclarer →"}
-                </div>
-              </Link>
-              <Link href="/cabinet/conformite" className="group rounded-xl border border-ds-border bg-ds-bg/60 p-4 hover:border-gray-600 transition-colors">
-                <div className="text-[13px] text-gray-300">Conformité réforme</div>
-                <div className={`mt-1 text-xl font-semibold tabular-nums ${prets === dossiers.length ? "text-emerald-400" : "text-ink"}`}>
-                  {prets}/{dossiers.length} prêts
-                </div>
-                <div className="mt-1 text-[13px] text-gray-400 group-hover:text-gray-200 transition-colors">
-                  {prets === dossiers.length ? "Tous peuvent recevoir →" : `${pl(dossiers.length - prets, "dossier")} à régulariser →`}
-                </div>
-              </Link>
-            </div>
-          </section>
+        <div className="tb-ecran">
+          {/* Chiffres clés : la même bande que l'accueil de l'app client (11/12/2026),
+              sans l'arrivée animée, réservée à l'Accueil et à l'Activité du client. */}
+          <Bande
+            fixe
+            indicateurs={[
+              {
+                libelle: "Dossiers suivis",
+                valeur: String(dossiers.length),
+                lien: "/cabinet/dossiers",
+                sous: rouges ? (
+                  <span className="text-red-400 font-semibold">
+                    {rouges} demande{rouges > 1 ? "nt" : ""} une action
+                  </span>
+                ) : oranges ? `${oranges} à surveiller` : "aucun dossier bloqué",
+              },
+              {
+                libelle: "TVA à déclarer",
+                valeur: montantSeul(tvaTotale),
+                unite: "€",
+                lien: "/cabinet/tva",
+                sous: tvaADeclarer.length ? `${pl(tvaADeclarer.length, "dossier")}, période close` : "rien à déclarer",
+              },
+              {
+                libelle: "Conformité réforme",
+                valeur: `${prets} / ${dossiers.length}`,
+                unite: prets > 1 ? "prêts" : "prêt",
+                lien: "/cabinet/conformite",
+                sous: prets === dossiers.length ? (
+                  "tous peuvent recevoir"
+                ) : (
+                  <span className="tb-encre-retard font-semibold">{pl(dossiers.length - prets, "dossier")} à régulariser</span>
+                ),
+              },
+              {
+                libelle: `CA HT de ${moisLibelle}`,
+                valeur: montantSeul(caMois),
+                unite: "€",
+                lien: "/cabinet/dossiers",
+                sous: "tout le portefeuille",
+              },
+            ]}
+          />
 
-          <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-            <section className="carte overflow-hidden">
-              <div className="px-5 py-4 border-b border-ds-border flex items-center justify-between gap-3">
-                <h2 className="text-ink font-semibold">À traiter en priorité</h2>
-                <Link href="/cabinet/dossiers" className="text-sm text-indigo-400 hover:text-indigo-300 transition-colors">
-                  Tout le portefeuille →
-                </Link>
-              </div>
+          <div className="tb-grille">
+            <Carte
+              titre="À traiter en priorité"
+              aux={<Link href="/cabinet/dossiers" className="font-medium hover:text-ink">Tout le portefeuille →</Link>}
+              className="tb-c7"
+            >
               {prioritaires.length === 0 ? (
-                <p className="px-5 py-6 text-sm text-gray-400">Tous vos dossiers sont à jour.</p>
+                <Vide>Tous vos dossiers sont à jour.</Vide>
               ) : (
-                <ul className="divide-y divide-ds-border">
-                  {prioritaires.map((d) => (
-                    <li key={d.id}>
-                      <Link href={`/cabinet/${d.id}`} className="flex items-start gap-3 px-5 py-3.5 hover:bg-ds-elevated/60 transition-colors">
-                        <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${d.niveau === "rouge" ? "bg-red-500" : "bg-amber-500"}`} aria-hidden="true" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-medium text-ink truncate">{d.nom}</span>
-                          <span className="flex gap-1 text-sm text-gray-400 min-w-0">
-                            <span className="truncate">{d.anomalies[0]?.libelle}</span>
-                            {d.anomalies.length > 1 && (
-                              <span className="shrink-0 text-gray-500">
-                                · et {d.anomalies.length - 1} autre{d.anomalies.length > 2 ? "s" : ""}
-                              </span>
-                            )}
+                <ul className="divide-y divide-ds-border -my-1">
+                  {prioritaires.map((d) => {
+                    const e = ETAT_DOSSIER[d.niveau];
+                    return (
+                      <li key={d.id}>
+                        <Link href={`/cabinet/${d.id}`} className="flex items-center gap-3 px-2 -mx-2 py-3 rounded-lg hover:bg-ds-elevated/60 transition-colors">
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-medium text-ink truncate">{d.nom}</span>
+                            <span className="flex gap-1 text-[13px] text-gray-400 min-w-0">
+                              <span className="truncate">{d.anomalies[0]?.libelle}</span>
+                              {d.anomalies.length > 1 && (
+                                <span className="shrink-0 text-gray-500">
+                                  · et {d.anomalies.length - 1} autre{d.anomalies.length > 2 ? "s" : ""}
+                                </span>
+                              )}
+                            </span>
                           </span>
-                        </span>
-                        <span className={`hidden sm:inline shrink-0 text-xs font-medium ${d.niveau === "rouge" ? "text-red-400" : "text-amber-400"}`}>
-                          {d.niveau === "rouge" ? "Action requise" : "À surveiller"}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
+                          <Pastille ton={e.ton}>{e.libelle}</Pastille>
+                        </Link>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
-            </section>
+            </Carte>
 
-            <section className="carte overflow-hidden">
-              <div className="px-5 py-4 border-b border-ds-border flex items-center justify-between gap-3">
-                <h2 className="text-ink font-semibold">TVA à déclarer</h2>
-                <Link href="/cabinet/tva" className="text-sm text-indigo-400 hover:text-indigo-300 transition-colors">
-                  Calendrier →
-                </Link>
-              </div>
+            <Carte
+              titre="TVA à déclarer"
+              aux={<Link href="/cabinet/tva" className="font-medium hover:text-ink">Calendrier →</Link>}
+              className="tb-c5"
+            >
               {tvaTriee.length === 0 ? (
-                <p className="px-5 py-6 text-sm text-gray-400">Aucune TVA à déclarer sur les périodes closes.</p>
+                <Vide>Aucune TVA à déclarer sur les périodes closes.</Vide>
               ) : (
-                <ul className="divide-y divide-ds-border">
+                <ul className="divide-y divide-ds-border -my-1">
                   {tvaTriee.map((l) => (
                     <li key={l.id}>
-                      <Link href={`/cabinet/${l.id}#tva`} className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-ds-elevated/60 transition-colors">
+                      <Link href={`/cabinet/${l.id}#tva`} className="flex items-center justify-between gap-3 px-2 -mx-2 py-3 rounded-lg hover:bg-ds-elevated/60 transition-colors">
                         <span className="min-w-0">
                           <span className="block font-medium text-ink truncate">{l.nom}</span>
-                          <span className="block text-sm text-gray-400">{cap(l.aDeclarer?.libelle ?? "")}</span>
+                          <span className="block text-[13px] text-gray-400">{cap(l.aDeclarer?.libelle ?? "")}</span>
                         </span>
-                        <span className="shrink-0 font-semibold text-ink tabular-nums">{euros(l.aDeclarer?.tva ?? 0)}</span>
+                        <span className="shrink-0 font-semibold text-ink tabular-nums whitespace-nowrap">{euros(l.aDeclarer?.tva ?? 0)}</span>
                       </Link>
                     </li>
                   ))}
                 </ul>
               )}
-            </section>
+            </Carte>
           </div>
-        </>
+        </div>
       )}
 
     </div>

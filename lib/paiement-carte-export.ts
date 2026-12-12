@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cleReelle } from "@/lib/paiement-carte-regles";
+import { cleReelle, jourParisDepuisStripe } from "@/lib/paiement-carte-regles";
 import type { MouvementCarteExport, MouvementOuVersementCarte, PaiementCarteExport, VersementCarteExport } from "@/lib/exports-comptables";
 
 const centimes = (n: number | string | null | undefined) => Math.round(Number(n ?? 0) * 100);
@@ -28,6 +28,12 @@ export function paiementPrincipal<P extends PaiementLu>(facture: FactureLue, pai
     .sort((a, b) => a.paye_le.localeCompare(b.paye_le) || a.id.localeCompare(b.id))[0] ?? null;
 }
 
+/**
+ * Jour de Paris d'un horodatage. Le serveur tourne en UTC : sans cela, un
+ * paiement du 1er janvier à 0 h 30 sortait daté du 31 décembre, hors exercice.
+ */
+export const jourParis = (iso: string) => jourParisDepuisStripe(Math.floor(new Date(iso).getTime() / 1000));
+
 const bornes = (annee: string) => [`${annee}-01-01T00:00:00+01:00`, `${Number(annee) + 1}-01-01T00:00:00+01:00`] as const;
 
 /**
@@ -50,7 +56,7 @@ export async function versementsCarteDeLAnnee(
     .lt("arrive_le", a)
     .order("arrive_le", { ascending: true });
   if (error) throw new Error(`Lecture des versements Stripe : ${error.message}`);
-  return (data ?? []).map((v) => ({ payout_id: v.payout_id, montant: Number(v.montant), arrive_le: v.arrive_le }));
+  return (data ?? []).map((v) => ({ payout_id: v.payout_id, montant: Number(v.montant), arrive_le: jourParis(v.arrive_le) }));
 }
 
 /**
@@ -108,10 +114,10 @@ export async function mouvementsCarteDeLAnnee(
     const client = { ref: f.invoice_number ?? "", client_company: f.client_company, client_name: f.client_name, client_siren: f.client_siren };
     const principal = paiementPrincipal(f, tous.filter((p) => p.invoice_id === f.id));
     if (principal?.id !== l.id && dansLAnnee(new Date(l.paye_le).toISOString())) {
-      mouvements.push({ nature: "paiement_non_affecte", date: l.paye_le, montant: Number(l.montant), frais: l.frais === null ? null : Number(l.frais), ...client });
+      mouvements.push({ nature: "paiement_non_affecte", date: jourParis(l.paye_le), montant: Number(l.montant), frais: l.frais === null ? null : Number(l.frais), ...client });
     }
     if (centimes(l.rembourse_montant) > 0 && !avoirsCarte.has(f.id) && l.rembourse_le && dansLAnnee(new Date(l.rembourse_le).toISOString())) {
-      mouvements.push({ nature: "remboursement", date: l.rembourse_le, montant: Number(l.rembourse_montant), ...client });
+      mouvements.push({ nature: "remboursement", date: jourParis(l.rembourse_le), montant: Number(l.rembourse_montant), ...client });
     }
   }
   mouvements.sort((x, y) => x.date.localeCompare(y.date));

@@ -1,4 +1,4 @@
-import { tvaParTaux, type FactureCabinet } from "./cabinet-dossiers";
+import { tvaExigibleParTaux, type FactureCabinet } from "./cabinet-dossiers";
 
 /**
  * Calendrier de TVA du cockpit cabinet.
@@ -40,10 +40,13 @@ const arrondi = (n: number) => Math.round(n * 100) / 100;
 const estPeriodicite = (v: string | null): v is Periodicite =>
   v === "monthly" || v === "quarterly" || v === "simplified";
 
-/** Montants de TVA (avoirs deduits) sur les factures emises d'une fenetre de dates. */
+/**
+ * TVA EXIGIBLE sur une fenetre de dates (avoirs deduits) : a la facture pour
+ * les biens et l'option debits, au paiement pour les prestations (11/12/2026,
+ * avant : tout a la date de la facture, ce qui contredisait le FEC).
+ */
 function periode(cle: string, libelle: string, debut: string, fin: string, factures: FactureCabinet[]): PeriodeTva {
-  const dans = factures.filter((f) => f.issue_date >= debut && f.issue_date <= fin);
-  const parTaux = tvaParTaux(dans);
+  const parTaux = tvaExigibleParTaux(factures, debut, fin);
   return {
     cle,
     libelle,

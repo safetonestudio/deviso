@@ -3,9 +3,9 @@ import { joindrePaiementsCarte, mouvementsCarteDeLAnnee } from "@/lib/paiement-c
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceUserId, getWorkspaceProfile } from "@/lib/workspace";
 import { exigerTitulaire } from "@/lib/droits";
-import { genererFec, nomFichierFec, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { genererFec, nomFichierFec, periodeAnnee, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { lireFacturesExercice } from "@/lib/factures-exercice";
 import { chargerAchats } from "@/lib/achats-export";
-import { facturesDeLExercice } from "@/lib/factures-exercice";
 
 // GET /api/export/fec?year=2025, Solo + Pro.
 // Le contenu est fabrique par lib/exports-comptables, source partagee avec le
@@ -30,17 +30,15 @@ export async function GET(req: NextRequest) {
   const year = req.nextUrl.searchParams.get("year") ?? String(new Date().getFullYear());
   if (!/^\d{4}$/.test(year)) return NextResponse.json({ error: "Année invalide" }, { status: 400 });
 
-  // Page par page : au-delà de 1 000 lignes, PostgREST tronque sans prévenir,
-  // et un FEC privé de ses dernières ventes reste équilibré, donc muet.
+  // Factures émises dans l'année, plus celles des années précédentes payées
+  // dans l'année : chaque écriture est ensuite retenue sur sa propre date.
   let invoices;
-  let versementsCarte;
+  let mouvementsCarte;
   try {
-    // Factures émises dans l'année, et règlements de l'année de factures
-    // émises une autre année : chaque écriture dans l'exercice de sa date.
-    invoices = await facturesDeLExercice(supabase, workspaceId, year);
-    // Paiements par carte : compte d'attente, frais, versement.
+    invoices = (await lireFacturesExercice<{ id: string }>(supabase, workspaceId, year, { ecritures: true })).pourEcritures;
+    // Paiements par carte : compte d'attente, frais, versements, doublons, remboursements.
     invoices = await joindrePaiementsCarte(supabase, invoices);
-    versementsCarte = await mouvementsCarteDeLAnnee(supabase, workspaceId, year);
+    mouvementsCarte = await mouvementsCarteDeLAnnee(supabase, workspaceId, year);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
@@ -60,7 +58,7 @@ export async function GET(req: NextRequest) {
   }
   let content: string;
   try {
-    content = genererFec(invoices ?? [], undefined, lus.achats, versementsCarte);
+    content = genererFec(invoices as never, undefined, lus.achats, periodeAnnee(year), mouvementsCarte);
   } catch (e) {
     if (e instanceof EcritureDesequilibree) return NextResponse.json({ error: e.message }, { status: 422 });
     throw e;

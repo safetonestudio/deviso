@@ -47,3 +47,76 @@ export function jaugeFranchise(ht: { biens: number; services: number }): JaugeFr
   if (services === 0) return candidates[0];
   return candidates[0].ratio > candidates[1].ratio ? candidates[0] : candidates[1];
 }
+
+/**
+ * Etat de la franchise en base au regard des seuils (11/12/2026, audit
+ * comptable). Regle de l'art. 293 B du CGI (redaction LF 2025) :
+ *  - la franchise s'applique l'annee N si le CA de N-1 ne depasse pas le
+ *    seuil de BASE ;
+ *  - elle est perdue EN COURS d'annee des que le CA de N depasse le seuil
+ *    MAJORE : la TVA est due des la facture qui fait depasser ;
+ *  - un CA de N entre le seuil de base et le seuil majore garde la franchise
+ *    pour N, mais la fait perdre au 1er janvier de N+1.
+ * Activite mixte : CA total contre les seuils des ventes, part prestations
+ * contre ceux des prestations.
+ *
+ * Avant, seule la jauge du seuil de base existait : au-dela du seuil majore,
+ * les factures partaient toujours sans TVA, avec la mention 293 B.
+ */
+export type EtatFranchise =
+  | { etat: "ok" }
+  | { etat: "perdue_en_cours"; categorie: "biens" | "services"; seuil: number; atteint: number }
+  | { etat: "perdue_depuis_janvier"; categorie: "biens" | "services"; seuil: number; atteintN1: number }
+  | { etat: "perdue_au_1er_janvier"; categorie: "biens" | "services"; seuil: number; atteint: number };
+
+export function etatFranchise(
+  annee: { biens: number; services: number },
+  precedente: { biens: number; services: number },
+): EtatFranchise {
+  const totaux = (c: { biens: number; services: number }) => ({
+    biens: Math.max(0, c.biens + c.services),
+    services: Math.max(0, c.services),
+  });
+  const n = totaux(annee);
+  const n1 = totaux(precedente);
+  for (const categorie of ["biens", "services"] as const) {
+    if (n[categorie] > FRANCHISE_TVA[categorie].majore) {
+      return { etat: "perdue_en_cours", categorie, seuil: FRANCHISE_TVA[categorie].majore, atteint: n[categorie] };
+    }
+  }
+  for (const categorie of ["biens", "services"] as const) {
+    if (n1[categorie] > FRANCHISE_TVA[categorie].base) {
+      return { etat: "perdue_depuis_janvier", categorie, seuil: FRANCHISE_TVA[categorie].base, atteintN1: n1[categorie] };
+    }
+  }
+  for (const categorie of ["biens", "services"] as const) {
+    if (n[categorie] > FRANCHISE_TVA[categorie].base) {
+      return { etat: "perdue_au_1er_janvier", categorie, seuil: FRANCHISE_TVA[categorie].base, atteint: n[categorie] };
+    }
+  }
+  return { etat: "ok" };
+}
+
+const eurosSeuil = (n: number) => `${Math.round(n).toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " ")} €`;
+
+/** Phrase a montrer (tableau de bord du client, anomalies du cabinet), ou null. */
+export function messageFranchise(e: EtatFranchise, annee: number): { niveau: "rouge" | "orange"; texte: string } | null {
+  if (e.etat === "ok") return null;
+  const quoi = e.categorie === "biens" ? "des ventes" : "des prestations";
+  if (e.etat === "perdue_en_cours") {
+    return {
+      niveau: "rouge",
+      texte: `Franchise de TVA perdue : le chiffre d'affaires ${annee} (${eurosSeuil(e.atteint)}) dépasse le seuil majoré ${quoi} (${eurosSeuil(e.seuil)}). La TVA est due dès la facture qui a fait dépasser ce seuil (art. 293 B du CGI) : vos factures ne peuvent plus porter la mention de franchise.`,
+    };
+  }
+  if (e.etat === "perdue_depuis_janvier") {
+    return {
+      niveau: "rouge",
+      texte: `Franchise de TVA perdue depuis le 1er janvier ${annee} : le chiffre d'affaires ${annee - 1} (${eurosSeuil(e.atteintN1)}) a dépassé le seuil ${quoi} (${eurosSeuil(e.seuil)}). Les factures de ${annee} doivent porter la TVA (art. 293 B du CGI).`,
+    };
+  }
+  return {
+    niveau: "orange",
+    texte: `Seuil de franchise ${quoi} dépassé (${eurosSeuil(e.atteint)} pour ${eurosSeuil(e.seuil)}) : la franchise s'applique encore en ${annee}, mais plus à partir du 1er janvier ${annee + 1} (art. 293 B du CGI). Au-delà de ${eurosSeuil(FRANCHISE_TVA[e.categorie].majore)}, elle est perdue tout de suite.`,
+  };
+}

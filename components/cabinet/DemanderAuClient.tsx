@@ -24,9 +24,11 @@ export function DemanderAuClient({ clientId, anomalie }: { clientId: string; ano
     <button
       type="button"
       onClick={preparer}
-      className="shrink-0 text-[13px] font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
+      aria-label="Demander au client"
+      title="Préparer un message au client sur ce point"
+      className="shrink-0 h-7 px-2.5 rounded-md border border-ds-border text-[12.5px] font-medium text-gray-300 hover:text-ink hover:border-gray-500 transition-colors"
     >
-      Demander au client
+      Demander
     </button>
   );
 }

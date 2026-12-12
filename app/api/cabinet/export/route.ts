@@ -4,13 +4,13 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dossiersDuCabinet } from "@/lib/cabinet-acces";
 import { journaliser } from "@/lib/cabinet-journal";
-import { genererFec, genererCsvFactures, nomFichierFec, segmentFichier, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { genererFec, genererCsvFactures, genererCsvReglements, nomFichierFec, segmentFichier, periodeAnnee, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { lireFacturesExercice } from "@/lib/factures-exercice";
 import { genererQuadra, nomPieceQuadra } from "@/lib/export-quadra";
-import { chargerAchats, toutLire } from "@/lib/achats-export";
-import { facturesDeLExercice } from "@/lib/factures-exercice";
-import type { AchatExport, FactureExport } from "@/lib/exports-comptables";
+import { chargerAchats } from "@/lib/achats-export";
+import type { AchatExport } from "@/lib/exports-comptables";
 import { creerZip, type FichierZip } from "@/lib/zip";
-import { validerPlan, PLAN_PAR_DEFAUT } from "@/lib/plan-comptes-fec";
+import { validerPlan, conflitJournalOd, PLAN_PAR_DEFAUT, type PlanComptesFec } from "@/lib/plan-comptes-fec";
 import { generateFacturXPdf } from "@/lib/facturx";
 import { documentLie } from "@/lib/document-lie";
 import type { Invoice } from "@/types";
@@ -25,6 +25,7 @@ const MAX_PDF = 150;
  * Export comptable depuis le cockpit cabinet.
  *
  * GET /api/cabinet/export?format=fec|quadra|csv&year=2026&clients=<id>,<id>
+ * `banque=0|1` : sans ou avec les écritures de banque (défaut : réglage du cabinet).
  * Sans `clients` : tout le portefeuille. Un seul dossier : le fichier
  * directement. Plusieurs : une archive ZIP, un fichier par dossier.
  *
@@ -80,7 +81,13 @@ async function exporter(req: NextRequest) {
   // ses FEC. Un plan illisible retombe sur le plan par défaut, jamais d'erreur.
   const { data: profilCabinet } = await admin.from("profiles").select("plan_comptes_fec").eq("id", user.id).maybeSingle();
   const lu = validerPlan(profilCabinet?.plan_comptes_fec ?? null);
-  const plan = "plan" in lu ? lu.plan : PLAN_PAR_DEFAUT;
+  const planRegle: PlanComptesFec = "plan" in lu ? lu.plan : PLAN_PAR_DEFAUT;
+  // Écritures de banque : le réglage du cabinet, sauf choix contraire dans la
+  // fenêtre d'export (banque=0 ou 1) pour un dossier qui fait exception.
+  const banque = params.get("banque");
+  const plan: PlanComptesFec = { ...planRegle, sansBanque: banque === "0" ? true : banque === "1" ? false : planRegle.sansBanque === true };
+  const conflit = ecritures && plan.sansBanque ? conflitJournalOd(plan) : null;
+  if (conflit) return NextResponse.json({ error: `${conflit}. À changer dans Paramètres, « Comptes du FEC ».` }, { status: 422 });
 
   const fichiers: FichierZip[] = [];
   /** Achats qu'on n'a pas pu convertir en euros, par dossier : jamais tus. */
@@ -90,29 +97,23 @@ async function exporter(req: NextRequest) {
   let nbPdf = 0;
   const nomsPris = new Set<string>();
   for (const ownerId of selection) {
-    // Page par page, comme les achats : au-delà de 1 000 lignes PostgREST
-    // tronque sans prévenir, et le FEC resterait équilibré, donc muet.
+    // Factures émises dans l'année (pièces, CSV) ; pour les écritures, aussi
+    // celles des années précédentes payées dans l'année, chaque écriture
+    // étant retenue sur sa propre date (periodeAnnee). Page par page.
     let invoices: Invoice[];
-    let versementsCarte: Awaited<ReturnType<typeof mouvementsCarteDeLAnnee>> = [];
+    let pourEcritures: Invoice[];
+    let mouvementsCarte: Awaited<ReturnType<typeof mouvementsCarteDeLAnnee>> = [];
     try {
-      // Écritures (FEC, Quadra) : chaque règlement dans l'exercice de sa date
-      // (facturesDeLExercice). Liste des factures : celles émises dans l'année.
-      invoices = ecritures
-        ? await facturesDeLExercice<Invoice & FactureExport>(admin, ownerId, year)
-        : await toutLire<Invoice>((de, a) =>
-            admin
-              .from("invoices")
-              .select("*")
-              .eq("user_id", ownerId)
-              .gte("issue_date", `${year}-01-01`)
-              .lte("issue_date", `${year}-12-31`)
-              .order("issue_date", { ascending: true }).order("id", { ascending: true }).range(de, a));
-      // Paiements par carte : compte d'attente, frais, versement.
-      invoices = await joindrePaiementsCarte(admin, invoices);
-      if (ecritures) versementsCarte = await mouvementsCarteDeLAnnee(admin, ownerId, year);
+      ({ emises: invoices, pourEcritures } = await lireFacturesExercice<Invoice>(admin, ownerId, year, { ecritures }));
+      if (ecritures) {
+        // Paiements par carte : compte d'attente, frais, versements, doublons, remboursements.
+        pourEcritures = await joindrePaiementsCarte(admin, pourEcritures);
+        mouvementsCarte = await mouvementsCarteDeLAnnee(admin, ownerId, year);
+      }
     } catch (e) {
       return NextResponse.json({ error: (e as Error).message }, { status: 500 });
     }
+    const periode = periodeAnnee(year);
 
     // Achats du dossier (factures reçues, achats à l'étranger) : le journal
     // des achats du FEC et de Quadra. Sans eux, le cabinet les ressaisissait.
@@ -133,12 +134,18 @@ async function exporter(req: NextRequest) {
     if (nomsPris.has(base)) base = `${base}_${ownerId.slice(0, 6)}`;
     nomsPris.add(base);
 
+    // Sans la banque, la liste « telle facture, payée à telle date » accompagne
+    // toujours les écritures : un dossier seul part donc aussi en archive.
+    if (ecritures && plan.sansBanque) {
+      fichiers.push({ nom: `${avecPdf ? `${base}/` : ""}Reglements_${year}_${base}.csv`, contenu: genererCsvReglements(pourEcritures, periode) });
+    }
+
     if (!avecPdf) {
       fichiers.push(
         format === "fec"
-          ? { nom: nomFichierFec(p?.siret, year, base), contenu: genererFec(invoices ?? [], plan, achats, versementsCarte) }
+          ? { nom: nomFichierFec(p?.siret, year, base), contenu: genererFec(pourEcritures, plan, achats, periode, mouvementsCarte) }
           : format === "quadra"
-            ? { nom: `Quadra_${year}_${base}.txt`, contenu: genererQuadra(invoices ?? [], { plan }, achats, versementsCarte) }
+            ? { nom: `Quadra_${year}_${base}.txt`, contenu: genererQuadra(pourEcritures, { plan, periode }, achats, mouvementsCarte) }
             : { nom: `Factures_${year}_${base}.csv`, contenu: genererCsvFactures(invoices ?? []) },
       );
       continue;
@@ -155,12 +162,12 @@ async function exporter(req: NextRequest) {
     // Quadra lit les PDF à côté du fichier, sous un nom 8.3 écrit dans
     // l'écriture (position 182) ; le FEC les range dans pieces/, nommés comme
     // leur pièce (PieceRef).
-    const numerotees = (invoices ?? []).filter((inv) => inv.invoice_number && (inv as FactureExport).exercice !== "reglement_seul");
+    const numerotees = (invoices ?? []).filter((inv) => inv.invoice_number);
     const nomsQuadra = new Map(numerotees.map((inv, k) => [inv.invoice_number as string, nomPieceQuadra(k)]));
     fichiers.push(
       format === "quadra"
-        ? { nom: `${base}/Quadra_${year}_${base}.txt`, contenu: genererQuadra(invoices ?? [], { plan, pieces: nomsQuadra }, achats, versementsCarte) }
-        : { nom: `${base}/${nomFichierFec(p?.siret, year, base)}`, contenu: genererFec(invoices ?? [], plan, achats, versementsCarte) },
+        ? { nom: `${base}/Quadra_${year}_${base}.txt`, contenu: genererQuadra(pourEcritures, { plan, pieces: nomsQuadra, periode }, achats, mouvementsCarte) }
+        : { nom: `${base}/${nomFichierFec(p?.siret, year, base)}`, contenu: genererFec(pourEcritures, plan, achats, periode, mouvementsCarte) },
     );
     const paymentInfo = p
       ? {
@@ -176,9 +183,6 @@ async function exporter(req: NextRequest) {
       // Un brouillon peut porter un numéro (envoi par e-mail échoué) : seule une
       // facture émise est une pièce, comme pour les écritures.
       if (!inv.invoice_number || !(STATUTS_FEC as readonly string[]).includes(inv.status)) continue;
-      // Facture d'un autre exercice, présente pour son seul règlement : sa
-      // pièce est dans l'archive de son année d'émission.
-      if ((inv as FactureExport).exercice === "reglement_seul") continue;
       const lie = await documentLie(admin, inv, ownerId);
       const pdf = await generateFacturXPdf(inv as Invoice, { accent: p?.proposal_color, modele: p?.proposal_template }, paymentInfo, lie.numero, lie.date);
       const nomPdf = format === "quadra" ? `${base}/${nomsQuadra.get(inv.invoice_number)}` : `${base}/pieces/${segmentPiece(inv.invoice_number)}.pdf`;
@@ -191,7 +195,7 @@ async function exporter(req: NextRequest) {
     user.id,
     format === "csv" ? "export_csv" : "export_fec",
     selection.length === 1 ? selection[0] : null,
-    `${year} · ${selection.length} dossier${selection.length > 1 ? "s" : ""}`,
+    `${year} · ${selection.length} dossier${selection.length > 1 ? "s" : ""}${ecritures && plan.sansBanque ? " · sans la banque" : ""}`,
   );
 
   // Un achat non converti : un fichier seul le tairait, on refuse en le

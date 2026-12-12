@@ -262,7 +262,7 @@ contreEpreuve("une page admin sans contrôle d'accès", litEnAdmin("const a = cr
   );
   exige(
     "conformité réforme, accessible depuis le portefeuille et la navigation",
-    /conformite\.pret/.test(portefeuille) && /href="\/cabinet\/conformite"/.test(portefeuille) && /"\/cabinet\/conformite"/.test(nav),
+    /conformite\.pret/.test(portefeuille) && /(?:href|lien): ?"\/cabinet\/conformite"/.test(portefeuille) && /"\/cabinet\/conformite"/.test(nav),
     "le portefeuille doit résumer la conformité et mener à /cabinet/conformite",
   );
   contreEpreuve("une conformité sans contrôle de joignabilité", !detecte(synth.replace(/directory_address/g, "xxx")));

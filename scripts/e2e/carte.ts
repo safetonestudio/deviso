@@ -77,7 +77,7 @@ import { verifier, bilan } from "./lib.mjs";
   // regroupe F-1 et F-2 ; po_2, d'un paiement d'une autre période, ne doit
   // pas être reconstruit à partir des factures.
   const versements = [{ payout_id: "po_1", montant: 2363.5, arrive_le: "2026-03-17T00:00:00Z" }];
-  const ec = ecrituresComptables(factures as never, PLAN_PAR_DEFAUT, [], versements);
+  const ec = ecrituresComptables(factures as never, PLAN_PAR_DEFAUT, [], undefined, versements);
   const ecSans = ecrituresComptables(factures as never, PLAN_PAR_DEFAUT);
   verifier("sans versement enregistré, aucun versement inventé depuis les factures", !ecSans.some((e) => e.lib === "Versement Stripe"));
   const P = PLAN_PAR_DEFAUT;
@@ -126,7 +126,7 @@ import { verifier, bilan } from "./lib.mjs";
       { nature: "remboursement" as const, date: "2026-06-02T09:00:00Z", montant: 100, ref: "F-9", client_company: "Client Neuf", client_siren: "552100554" },
       { payout_id: "po_9", montant: 96.5, arrive_le: "2026-06-05T00:00:00Z" },
     ];
-    const e9 = ecrituresComptables([f9] as never, PLAN_PAR_DEFAUT, [], mouvements);
+    const e9 = ecrituresComptables([f9] as never, PLAN_PAR_DEFAUT, [], undefined, mouvements);
     const s9 = (c: string) => Math.round(e9.flatMap((e) => e.lignes).filter((l) => l.compte === c).reduce((t, l) => t + l.debit - l.credit, 0) * 100) / 100;
     verifier("double paiement + remboursement + versement : chaque écriture équilibrée", e9.every((e) => Math.abs(e.lignes.reduce((t, l) => t + l.debit - l.credit, 0)) < 0.005));
     verifier("compte d'attente 511200 soldé à zéro", s9(P.attenteCarte) === 0, String(s9(P.attenteCarte)));
@@ -139,7 +139,7 @@ import { verifier, bilan } from "./lib.mjs";
     // Remboursement total de la facture, corrigée ensuite par un avoir :
     // le client et l'attente se soldent, le CA est annulé.
     const av9 = { ...f9, invoice_number: "AV-9", invoice_type: "avoir", type_code: "381", status: "sent", payment_mode: null, carte: null, issue_date: "2026-06-03" };
-    const eAv = ecrituresComptables([f9, av9] as never, PLAN_PAR_DEFAUT, [], [
+    const eAv = ecrituresComptables([f9, av9] as never, PLAN_PAR_DEFAUT, [], undefined, [
       { nature: "remboursement" as const, date: "2026-06-03T09:00:00Z", montant: 100, ref: "F-9", client_company: "Client Neuf", client_siren: "552100554" },
     ]);
     const sAv = (c: string) => Math.round(eAv.flatMap((e) => e.lignes).filter((l) => l.compte === c).reduce((t, l) => t + l.debit - l.credit, 0) * 100) / 100;
@@ -171,12 +171,12 @@ import { verifier, bilan } from "./lib.mjs";
 
   console.log("── Exercice : émise une année, réglée l'autre ─────────────────");
   {
-    const { repartirExercice } = await import("@/lib/exports-comptables");
+    const { periodeAnnee } = await import("@/lib/exports-comptables");
     const base = { issue_date: "2026-12-20", status: "paid", paid_at: "2027-01-05", total_ht: 100, total_ttc: 120, tva_rate: 20, items: [{ description: "x", quantity: 1, unit_price: 100, total: 100, tva_rate: 20 }], operation_category: "services", client_company: "C", client_siren: "552100554" };
     const fD = { ...base, invoice_number: "F-DEC" };
     const fV = { ...base, invoice_number: "F-VIR", paid_at: "2026-12-28" };
-    const e26 = ecrituresComptables(repartirExercice([fD, fV] as never[], [], "2026") as never, PLAN_PAR_DEFAUT);
-    const e27 = ecrituresComptables(repartirExercice([], [fD, fV] as never[], "2027") as never, PLAN_PAR_DEFAUT);
+    const e26 = ecrituresComptables([fD, fV] as never, PLAN_PAR_DEFAUT, [], periodeAnnee(2026));
+    const e27 = ecrituresComptables([fD, fV] as never, PLAN_PAR_DEFAUT, [], periodeAnnee(2027));
     const s = (e: typeof e26, c: string) => Math.round(e.flatMap((x) => x.lignes).filter((l) => l.compte === c).reduce((t, l) => t + l.debit - l.credit, 0) * 100) / 100;
     verifier("2026 : vente de F-DEC, sans son règlement de 2027", e26.some((e) => e.lib === "Facture F-DEC") && !e26.some((e) => e.lib === "Reglement F-DEC"));
     verifier("2026 : F-VIR payée en 2026, vente et règlement", e26.some((e) => e.lib === "Reglement F-VIR"));
@@ -185,6 +185,49 @@ import { verifier, bilan } from "./lib.mjs";
     verifier("2027 : règlement seul de F-DEC, daté de janvier", e27.length === 1 && e27[0].lib === "Reglement F-DEC" && e27[0].date === "20270105", JSON.stringify(e27.map((e) => [e.lib, e.date])));
     verifier("2027 : pas de lettre sans sa contrepartie", e27.flatMap((e) => e.lignes).every((l) => !l.lettrage));
     verifier("deux exercices réunis : clients soldés, banque 240 (deux règlements)", Math.round((s(e26, P.clients) + s(e27, P.clients)) * 100) === 0 && s(e26, P.banque) + s(e27, P.banque) === 240, `${s(e26, P.clients) + s(e27, P.clients)} ${s(e26, P.banque) + s(e27, P.banque)}`);
+  }
+
+  console.log("── « Je reçois déjà la banque » et paiements par carte ────────");
+  {
+    const { periodeAnnee, genererCsvReglements, genererFec } = await import("@/lib/exports-comptables");
+    const { genererQuadra } = await import("@/lib/export-quadra");
+    const { jourParis } = await import("@/lib/paiement-carte-export");
+    const ligne = [{ description: "x", quantity: 1, unit_price: 100, total: 100, tva_rate: 20, nature: "services" }];
+    const base = { issue_date: "2026-05-04", status: "paid", total_ht: 100, total_ttc: 120, tva_rate: 20, items: ligne, operation_category: "services" };
+    // Client SANS SIREN, accentué : le compte auxiliaire vient du nom seul.
+    const fCb = { ...base, invoice_number: "2026-101", paid_at: "2026-05-10", payment_mode: "carte", client_company: "Éléonore Façades", carte: { frais: 2.05, net: 117.95, payout_id: "po_a", verse_le: "2026-05-14" } };
+    const fVir = { ...base, invoice_number: "2026-102", paid_at: "2026-05-11", payment_mode: "virement", client_company: "Autre Client" };
+    const mvts = [
+      { nature: "paiement_non_affecte" as const, date: "2026-05-12", montant: 120, frais: 2.05, ref: "2026-101", client_company: "Éléonore Façades" },
+      { nature: "remboursement" as const, date: "2026-05-13", montant: 120, ref: "2026-101", client_company: "Éléonore Façades" },
+      { payout_id: "po_000000000001", montant: 115.9, arrive_le: "2026-05-14" },
+    ];
+    const P26 = periodeAnnee(2026), SB = { ...PLAN_PAR_DEFAUT, sansBanque: true };
+    const avec = ecrituresComptables([fCb, fVir] as never, PLAN_PAR_DEFAUT, [], P26, mvts);
+    const sans = ecrituresComptables([fCb, fVir] as never, SB, [], P26, mvts);
+    const solde = (e: typeof avec, c: string, aux?: string) => Math.round(e.flatMap((x) => x.lignes).filter((l) => l.compte === c && (!aux || l.auxNum === aux)).reduce((t, l) => t + l.debit - l.credit, 0) * 100) / 100;
+    const auxDe = (e: typeof avec, lib: string) => e.find((x) => x.lib === lib)?.lignes.find((l) => l.compte === P.clients)?.auxNum;
+    const auxCb = auxDe(avec, "Facture 2026-101")!;
+    verifier("doublon et remboursement sur le MÊME compte client que la facture (sans SIREN)", auxDe(avec, "Paiement carte non affecte 2026-101") === auxCb && auxDe(avec, "Remboursement carte 2026-101") === auxCb, auxCb);
+    verifier("avec la banque : attente soldée par le versement, banque = 120 + 115,90", solde(avec, P.attenteCarte) === 0 && solde(avec, P.banque) === 235.9, `${solde(avec, P.attenteCarte)} ${solde(avec, P.banque)}`);
+    verifier("sans la banque : ni compte ni journal de banque", sans.every((e) => e.journal !== P.journalBanque && e.lignes.every((l) => l.compte !== P.banque)));
+    verifier("sans la banque : le règlement par carte reste, en opérations diverses", sans.some((e) => e.lib === "Reglement 2026-101" && e.journal === P.journalOd));
+    verifier("sans la banque : le règlement par virement sort (le relevé l'apporte)", !sans.some((e) => e.lib === "Reglement 2026-102"));
+    verifier("sans la banque : client carte soldé, client virement encore dû", solde(sans, P.clients, auxCb) === 0 && solde(sans, P.clients) === 120, `${solde(sans, P.clients, auxCb)} ${solde(sans, P.clients)}`);
+    verifier("sans la banque : attente = exactement le versement que montrera le relevé", solde(sans, P.attenteCarte) === 115.9, String(solde(sans, P.attenteCarte)));
+    verifier("sans la banque : mêmes frais, mêmes TVA qu'avec", [P.fraisCarte, P.tvaCollectee, P.tvaNonExigible].every((c) => solde(sans, c) === solde(avec, c)) && solde(sans, P.tvaCollectee) === -40);
+    verifier("sans la banque : facture carte lettrée, facture virement non", sans.some((e) => e.ref === "2026-101" && e.lignes.some((l) => l.lettrage)) && sans.filter((e) => e.ref === "2026-102").every((e) => e.lignes.every((l) => !l.lettrage)));
+    const csv = genererCsvReglements([fCb, fVir] as never, P26).split("\r\n");
+    verifier("liste jointe : la facture carte est signalée déjà écrite, pas le virement", /2026-101.*Par carte \(Stripe\)/.test(csv.find((l) => l.includes("2026-101")) ?? "") && !/Stripe/.test(csv.find((l) => l.includes("2026-102")) ?? "Stripe"));
+    for (const [nom, plan] of [["avec", PLAN_PAR_DEFAUT], ["sans", SB]] as const) {
+      const eFec = genererFec([fCb, fVir] as never, plan, [], P26, mvts).split("\r\n").length - 1;
+      const eQ = genererQuadra([fCb, fVir] as never, { plan, periode: P26 }, [], mvts).split("\r\n").filter((l) => l.startsWith("M")).length;
+      verifier(`${nom} la banque : Quadra porte les mêmes lignes que le FEC`, eFec === eQ && eFec > 0, `${eFec} ${eQ}`);
+    }
+    // Nouvel An, heure de Paris : 23 h 30 UTC le 31 = 0 h 30 le 1er.
+    verifier("1er janvier 0 h 30 à Paris : daté du 1er janvier", jourParis("2026-12-31T23:30:00Z") === "2027-01-01" && jourParis("2026-12-31T22:30:00Z") === "2026-12-31");
+    const hors = [{ ...mvts[0], date: "2027-01-01" }, { ...mvts[1], date: "2025-12-31" }, { payout_id: "po_000000000002", montant: 5, arrive_le: "2027-01-02" }];
+    verifier("aucun mouvement carte d'une autre année dans l'export", ecrituresComptables([], PLAN_PAR_DEFAUT, [], P26, hors as never).length === 0);
   }
 
   console.log("── Frais annoncés ─────────────────────────────────────────────");

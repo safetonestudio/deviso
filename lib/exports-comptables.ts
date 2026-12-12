@@ -2,6 +2,7 @@ import { arrondi2, tvaSurBase } from "./montants";
 import { ventilationTva, tauxLigne, type LigneMontant } from "./tva";
 import { estNatureLigne } from "./nature-operation";
 import { statutFacture } from "./statuts";
+import { codePaiementFacture } from "./reference-paiement";
 import { PLAN_PAR_DEFAUT, type PlanComptesFec } from "./plan-comptes-fec";
 
 /**
@@ -48,13 +49,6 @@ export interface FactureExport {
    * Stripe : le remboursement sort du compte d'attente, pas de la banque.
    */
   rembourse_par_carte?: boolean | null;
-  /**
-   * Rattachement a l'exercice exporte (repartirExercice) : une facture emise
-   * une annee et reglee une autre n'a sa vente que dans l'export de l'annee
-   * d'emission et son reglement que dans celui de l'annee du paiement.
-   * Absent : vente et reglement dans le meme export.
-   */
-  exercice?: "vente_seule" | "reglement_seul" | null;
 }
 
 export interface PaiementCarteExport {
@@ -190,29 +184,20 @@ export class EcritureDesequilibree extends Error {
   }
 }
 
+/** Bornes d'un exercice, AAAAMMJJ incluses. */
+export type PeriodeExercice = { debut: string; fin: string };
+
+/** Exercice calendaire (le seul que Deviso sait sortir aujourd'hui). */
+export function periodeAnnee(annee: string | number): PeriodeExercice {
+  return { debut: `${annee}0101`, fin: `${annee}1231` };
+}
+
 /** Statuts qui entrent dans le FEC : une facture emise, payee ou non. */
 export const STATUTS_FEC = ["sent", "paid"] as const;
 
-/**
- * Rattache chaque facture a l'exercice `annee` (revue du 10/12) : une
- * ecriture n'appartient qu'a l'exercice de sa date. Avant, une facture emise
- * en decembre et reglee en janvier mettait son reglement (date de janvier)
- * dans le FEC de decembre, et le FEC de janvier l'ignorait.
- *  - `emises` : factures emises dans l'annee ; reglees une autre annee, elles
- *    gardent la vente seule (le client reste du en fin d'exercice) ;
- *  - `regleesHors` : factures reglees dans l'annee mais emises une autre
- *    annee ; seul leur reglement entre dans cet export.
- * Sans date de paiement, le reglement reste avec la vente (comportement
- * anterieur, pas de date a laquelle le deplacer).
- */
-export function repartirExercice<T extends FactureExport>(emises: T[], regleesHors: T[], annee: string): T[] {
-  const anneeDe = (d?: string | null) => (d ?? "").slice(0, 4);
-  const v = emises.map((f) =>
-    f.status === "paid" && f.paid_at && anneeDe(f.paid_at) !== annee ? { ...f, exercice: "vente_seule" as const } : f);
-  const r = regleesHors
-    .filter((f) => f.status === "paid" && anneeDe(f.paid_at) === annee && anneeDe(f.issue_date) !== annee)
-    .map((f) => ({ ...f, exercice: "reglement_seul" as const }));
-  return [...v, ...r];
+/** Facture d'acompte EMISE (type 386, ou invoice_type « acompte »). */
+export function estAcompteVente(inv: Pick<FactureExport, "invoice_type" | "type_code">): boolean {
+  return inv.invoice_type === "acompte" || inv.type_code === "386";
 }
 
 export function estAvoir(inv: Pick<FactureExport, "invoice_type" | "type_code">): boolean {
@@ -244,11 +229,16 @@ function amt(n: number): string {
 function clientCode(siren: string | null | undefined, nomNormalise: string): string {
   const chiffres = (siren ?? "").replace(/\D/g, "");
   if (chiffres.length === 9 || chiffres.length === 14) return `C${chiffres.slice(0, 9)}`;
+  // Empreinte complete sur 32 bits, en base 36 (7 caracteres, 8 avec le
+  // « C », ce que Quadra accepte). Jusqu'au 11/12/2026 elle etait ramenee a
+  // 5 chiffres : sur 500 noms de particuliers, 3 paires partageaient un
+  // compte (« Paul Richard » et « Lea Richard »). Deux homonymes parfaits
+  // restent sur le meme compte : sans SIREN, le nom est tout ce qu'on a.
   let h = 0;
   for (let i = 0; i < nomNormalise.length; i++) {
     h = (h * 31 + nomNormalise.charCodeAt(i)) >>> 0;
   }
-  return `C${String(h % 100000).padStart(5, "0")}`;
+  return `C${h.toString(36).toUpperCase().padStart(7, "0")}`;
 }
 
 /**
@@ -272,10 +262,27 @@ const texteSur = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim();
 const libelleTiers = (nom: string) =>
   nom.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 17);
 
-/** Code de lettrage : AAA, AAB, ... (trois lettres, 17 576 codes par fichier). */
+/** Code de lettrage : AAA, AAB, ... (trois lettres, 17 576 codes). */
 function codeLettrage(n: number): string {
   const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   return a[Math.floor(n / 676) % 26] + a[Math.floor(n / 26) % 26] + a[n % 26];
+}
+
+/**
+ * Rang de lettrage STABLE d'un document, tire de son numero (11/12/2026).
+ * Avant, le rang suivait l'ordre dans le fichier : chaque export recommencait
+ * a « AAA », et un cabinet qui importe mois par mois lettrait ensemble des
+ * factures sans rapport. Facture AAAA-NNN : rang NNN ; avoir AC-AAAA-NNN :
+ * 10 000 + NNN (sa serie a ses propres numeros). Les numeros recommencent
+ * chaque annee, mais une facture et son reglement d'annees differentes ne sont
+ * jamais lettres dans le meme fichier (ecrituresComptables). Numero illisible
+ * ou trop grand : null, un code de repli sur quatre lettres est pris.
+ */
+function rangLettrageStable(ref: string, avoir: boolean): number | null {
+  const m = ref.match(/(\d+)\s*$/);
+  if (!m) return null;
+  const n = Number(m[1]) + (avoir || /^AC-/i.test(ref) ? 10_000 : 0);
+  return n < 17_576 ? n : null;
 }
 
 /**
@@ -287,6 +294,9 @@ function codeLettrage(n: number): string {
  * operations mixtes : TVA exigible a la facturation, directement en 44571.
  */
 function tvaSurEncaissements(inv: FactureExport): boolean {
+  // Acompte : biens et facture mixte a l'encaissement (CGI 269-2-a) ;
+  // prestations, comme toujours, sauf option pour les debits.
+  if (estAcompteVente(inv) && (inv.operation_category === "goods" || inv.operation_category === "mixed")) return true;
   const services = inv.operation_category !== "goods" && inv.operation_category !== "mixed";
   return services && !inv.payment_on_debit;
 }
@@ -324,9 +334,17 @@ export function ventilationParNature(inv: FactureExport): VentilationNature {
   const cat = inv.operation_category;
 
   // Nature et exigibilite de chaque ligne.
+  const acompte = estAcompteVente(inv);
   const parts = lignes.map((l) => {
     const total = arrondi2(Number(l.total) || 0);
     const taux = tauxLigne(l, inv.tva_rate);
+    // Facture d'acompte : la TVA est exigible a l'encaissement de l'acompte,
+    // pour des biens comme pour des prestations (CGI 269-2-a, depuis le
+    // 01/01/2023), sauf option pour les debits sur des prestations.
+    if (acompte) {
+      const biens = estNatureLigne(l.nature) ? l.nature === "goods" : cat === "goods";
+      return { total, taux, biens, attente: biens || !debits };
+    }
     if (estNatureLigne(l.nature)) {
       const biens = l.nature === "goods";
       return { total, taux, biens, attente: !biens && !debits };
@@ -381,8 +399,8 @@ type Ligne = LigneEcriture;
 /** Ecriture triee et numerotee, commune au FEC et aux formats des logiciels. Dates AAAAMMJJ. */
 export type EcritureComptable = {
   journal: string; journalLib: string; num: string; date: string; ref: string; lib: string;
-  /** Vente (porte la piece : le PDF de la facture), reglement ou achat. */
-  nature: "vente" | "reglement" | "achat";
+  /** Vente (porte la piece : le PDF de la facture), reglement, achat, ou TVA rendue exigible (export sans la banque). */
+  nature: "vente" | "reglement" | "achat" | "tva";
   lignes: LigneEcriture[];
 };
 type Ecriture = Omit<EcritureComptable, "num"> & { ordre: number };
@@ -403,11 +421,24 @@ export function ecrituresComptables(
   invoices: FactureExport[],
   plan: PlanComptesFec = PLAN_PAR_DEFAUT,
   achats: AchatExport[] = [],
+  periode?: PeriodeExercice,
   versementsCarte: MouvementOuVersementCarte[] = [],
 ): EcritureComptable[] {
+  // Exercice (11/12/2026, audit comptable) : chaque ecriture est retenue sur
+  // SA date. Avant, le FEC d'une annee prenait les factures emises dans
+  // l'annee AVEC leur reglement, meme encaisse l'annee suivante (ecriture de
+  // banque datee hors exercice), et perdait les encaissements de l'annee sur
+  // des factures de l'annee precedente (et le virement 44574 -> 44571 de leur
+  // TVA). Sans periode : toutes les ecritures, comme avant.
+  const dans = (d: string) => !periode || (d >= periode.debut && d <= periode.fin);
 
   const ecritures: Ecriture[] = [];
   let nLettrage = 0;
+  // Journal des mouvements Stripe (hors versement en banque) : celui de la
+  // banque, ou les operations diverses quand la banque n'est pas exportee.
+  const journalCarte = plan.sansBanque
+    ? { journal: plan.journalOd, journalLib: "Operations diverses" }
+    : { journal: plan.journalBanque, journalLib: "Banque" };
 
   invoices.forEach((inv, i) => {
     const date = fecDate(inv.issue_date);
@@ -430,14 +461,26 @@ export function ecrituresComptables(
     const ht = arrondi2(inv.total_ht ?? 0);
     const ttc = arrondi2(inv.total_ttc ?? 0);
     const ventNat = ventilationParNature(inv);
-    // Reglement dans cet export : facture payee, sauf si le paiement tombe
-    // dans un autre exercice. Lettrage seulement quand la vente ET le
-    // reglement sont dans le fichier : jamais une lettre sans sa contrepartie.
-    const payee = inv.status === "paid" && inv.exercice !== "vente_seule";
-    const avecVente = inv.exercice !== "reglement_seul";
+    const payee = inv.status === "paid";
+    // Reglement passe par Stripe (paiement, ou avoir rembourse dans Stripe) :
+    // il n'est PAS sur le releve de banque, qui ne montre que le versement
+    // global, net des frais. Il reste donc ecrit meme sans la banque, hors du
+    // journal de banque.
+    const carte = !avoir && inv.carte ? inv.carte : null;
+    const parCarte = Boolean(carte) || (avoir && Boolean(inv.rembourse_par_carte));
     const payDate = payee ? fecDate(inv.paid_at || inv.updated_at || inv.issue_date) : "";
-    const rang = nLettrage;
-    const lettre = payee && avecVente ? codeLettrage(nLettrage++) : undefined;
+    const venteDans = dans(date);
+    const reglementDans = payee && dans(payDate);
+    // Lettrage seulement si la facture ET son reglement sont dans le fichier :
+    // une facture encaissee apres la cloture reste ouverte au 411 de cet
+    // exercice ; un reglement d'une facture d'un exercice precedent se lettre
+    // chez le cabinet, avec l'ecriture qu'il a deja.
+    // Sans la banque, le reglement n'est pas dans le fichier (sauf par carte) :
+    // c'est le releve du cabinet qui soldera le client, et lui qui lettrera.
+    const lettrer = venteDans && reglementDans && (!plan.sansBanque || parCarte);
+    const stable = rangLettrageStable(ref, avoir);
+    const rang = stable ?? undefined;
+    const lettre = !lettrer ? undefined : stable !== null ? codeLettrage(stable) : `Z${codeLettrage(nLettrage++)}`;
 
 
     // Sens d'une ligne : `debitSurFacture` dit si elle est au debit sur une
@@ -473,37 +516,40 @@ export function ecrituresComptables(
         ...(t.attente !== 0 ? [{ compte: plan.tvaNonExigible, compteLib: `TVA collectee non exigible ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, false) }] : []),
       ]),
     ];
-    if (avecVente) ecritures.push({ journal: plan.journalVentes, journalLib: "Ventes", date, ref, lib, nature: "vente", lignes: lignesVente, ordre: i * 2 });
+    if (venteDans) ecritures.push({ journal: plan.journalVentes, journalLib: "Ventes", date, ref, lib, nature: "vente", lignes: lignesVente, ordre: i * 2 });
 
-    if (payee) {
+    if (reglementDans) {
       const payLib = `${avoir ? "Remboursement" : "Reglement"} ${ref}`;
       // Paye par carte : l'argent n'est pas encore en banque, il est chez
       // Stripe (compte d'attente) ; la banque ne le recoit qu'au versement,
       // net des frais. Ecrire 512 ici ferait une ligne de banque introuvable
       // sur le releve et oublierait les frais.
-      const carte = !avoir && inv.carte ? inv.carte : null;
-      // Avoir rembourse PAR CARTE (dans Stripe) : l'argent sort du solde
-      // Stripe (compte d'attente), pas de la banque.
-      const avoirCarte = avoir && Boolean(inv.rembourse_par_carte);
+      // Le paiement rend la TVA exigible : du compte d'attente au 44571.
+      const virementTva: Ligne[] = tvasAttente.flatMap((t) => [
+        { compte: plan.tvaNonExigible, compteLib: `TVA collectee non exigible ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, true) },
+        { compte: plan.tvaCollectee, compteLib: `TVA collectee ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, false) },
+      ]);
+      if (plan.sansBanque && !parCarte) {
+        // Le cabinet a deja le mouvement bancaire. Reste le virement de la TVA,
+        // que son releve ne peut pas deviner : en operations diverses.
+        if (virementTva.length > 0) ecritures.push({ journal: plan.journalOd, journalLib: "Operations diverses", date: payDate, ref, lib: `TVA exigible ${ref}`, nature: "tva", lignes: virementTva, ordre: i * 2 + 1 });
+        return;
+      }
       const lignesBanque: Ligne[] = [
-        // Un avoir rembourse sort de la banque, il n'y entre pas.
-        carte || avoirCarte
+        // Un avoir rembourse sort de la banque (ou du solde Stripe), il n'y entre pas.
+        parCarte
           ? { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", ...sens(ttc, true) }
           : { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", ...sens(ttc, true) },
         { compte: plan.clients, compteLib: "Clients", auxNum: cCode, auxLib: clientLib, ...sens(ttc, false), lettrage: lettre, dateLet: lettre ? payDate : undefined, rangLettrage: lettre ? rang : undefined, siren: inv.client_siren, tiers: "client" },
       ];
-      // Le paiement rend la TVA exigible : du compte d'attente au 44571.
-      for (const t of tvasAttente) {
-        lignesBanque.push({ compte: plan.tvaNonExigible, compteLib: `TVA collectee non exigible ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, true) });
-        lignesBanque.push({ compte: plan.tvaCollectee, compteLib: `TVA collectee ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, false) });
-      }
-      ecritures.push({ journal: plan.journalBanque, journalLib: "Banque", date: payDate, ref, lib: payLib, nature: "reglement", lignes: lignesBanque, ordre: i * 2 + 1 });
+      lignesBanque.push(...virementTva);
+      ecritures.push({ ...(parCarte ? journalCarte : { journal: plan.journalBanque, journalLib: "Banque" }), date: payDate, ref, lib: payLib, nature: "reglement", lignes: lignesBanque, ordre: i * 2 + 1 });
 
       if (carte) {
         const frais = arrondi2(carte.frais ?? 0);
         if (frais > 0) {
           ecritures.push({
-            journal: plan.journalBanque, journalLib: "Banque", date: payDate, ref, lib: `Frais carte ${ref}`, nature: "reglement",
+            ...journalCarte, date: payDate, ref, lib: `Frais carte ${ref}`, nature: "reglement",
             lignes: [
               { compte: plan.fraisCarte, compteLib: "Frais paiements carte", auxNum: "", auxLib: "", debit: frais, credit: 0 },
               { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "", debit: 0, credit: frais },
@@ -529,16 +575,17 @@ export function ecrituresComptables(
       const client = { compte: plan.clients, compteLib: "Clients", auxNum: clientCode(v.client_siren, clientLib), auxLib: clientLib, siren: v.client_siren, tiers: "client" as const };
       const attente = { compte: plan.attenteCarte, compteLib: "Paiements carte a recevoir", auxNum: "", auxLib: "" };
       const date = fecDate(v.date);
+      if (!dans(date)) continue;
       if (v.nature === "paiement_non_affecte") {
         ecritures.push({
-          journal: plan.journalBanque, journalLib: "Banque", date, ref: v.ref, lib: `Paiement carte non affecte ${v.ref}`, nature: "reglement",
+          ...journalCarte, date, ref: v.ref, lib: `Paiement carte non affecte ${v.ref}`, nature: "reglement",
           lignes: [{ ...attente, debit: montant, credit: 0 }, { ...client, debit: 0, credit: montant }],
           ordre: invoices.length * 2 + k++,
         });
         const frais = arrondi2(v.frais ?? 0);
         if (frais > 0) {
           ecritures.push({
-            journal: plan.journalBanque, journalLib: "Banque", date, ref: v.ref, lib: `Frais carte ${v.ref}`, nature: "reglement",
+            ...journalCarte, date, ref: v.ref, lib: `Frais carte ${v.ref}`, nature: "reglement",
             lignes: [
               { compte: plan.fraisCarte, compteLib: "Frais paiements carte", auxNum: "", auxLib: "", debit: frais, credit: 0 },
               { ...attente, debit: 0, credit: frais },
@@ -548,13 +595,16 @@ export function ecrituresComptables(
         }
       } else {
         ecritures.push({
-          journal: plan.journalBanque, journalLib: "Banque", date, ref: v.ref, lib: `Remboursement carte ${v.ref}`, nature: "reglement",
+          ...journalCarte, date, ref: v.ref, lib: `Remboursement carte ${v.ref}`, nature: "reglement",
           lignes: [{ ...client, debit: montant, credit: 0 }, { ...attente, debit: 0, credit: montant }],
           ordre: invoices.length * 2 + k++,
         });
       }
       continue;
     }
+    // Le versement, lui, est au releve : sans la banque, c'est le cabinet qui
+    // l'apporte, et qui solde le compte d'attente avec.
+    if (plan.sansBanque || !dans(fecDate(v.arrive_le))) continue;
     const montant = arrondi2(v.montant);
     if (montant <= 0) continue;
     ecritures.push({
@@ -576,6 +626,7 @@ export function ecrituresComptables(
   // debit). Un avoir recu inverse le tout. Le fournisseur est credite de la
   // SOMME des autres lignes : l'ecriture est toujours equilibree.
   achats.forEach((a, j) => {
+    if (!dans(fecDate(a.date))) return;
     const fLib = libelleTiers(a.fournisseur || "FOURNISSEUR");
     const fCode = fournisseurCode(a.siren, a.tvaIntra, fLib);
     const ref = texteSur(a.ref);
@@ -713,7 +764,7 @@ export function ecrituresComptables(
  * Contenu du FEC (separateur tabulation, fin de ligne CRLF), conforme a
  * l'article A47 A-1 du LPF : voir ecrituresComptables pour le detail.
  */
-export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLAN_PAR_DEFAUT, achats: AchatExport[] = [], versementsCarte: MouvementOuVersementCarte[] = []): string {
+export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLAN_PAR_DEFAUT, achats: AchatExport[] = [], periode?: PeriodeExercice, versementsCarte: MouvementOuVersementCarte[] = []): string {
   const COLS = [
     "JournalCode", "JournalLib", "EcritureNum", "EcritureDate",
     "CompteNum", "CompteLib", "CompAuxNum", "CompAuxLib",
@@ -722,7 +773,7 @@ export function genererFec(invoices: FactureExport[], plan: PlanComptesFec = PLA
     "Montantdevise", "Idevise",
   ];
   const rows: string[][] = [COLS];
-  for (const e of ecrituresComptables(invoices, plan, achats, versementsCarte)) {
+  for (const e of ecrituresComptables(invoices, plan, achats, periode, versementsCarte)) {
     for (const l of e.lignes) {
       rows.push([
         e.journal, e.journalLib, e.num, e.date,
@@ -746,13 +797,43 @@ export function nomFichierFec(siren: string | null | undefined, annee: string, r
   return chiffres.length >= 9 ? `${chiffres.slice(0, 9)}FEC${annee}1231.txt` : `FEC_${annee}_${repli}.txt`;
 }
 
+/** Valeur d'une colonne CSV, entre guillemets si elle contient un separateur. */
+function esc(val: string | null | undefined): string {
+  if (!val) return "";
+  const str = String(val).replace(/"/g, '""');
+  return /[;,"\n\r]/.test(str) ? `"${str}"` : str;
+}
+
+/**
+ * Liste des factures encaissees de l'exercice, jointe a l'export sans la
+ * banque : le cabinet y lit a quelle facture correspond chaque mouvement de
+ * son releve. Le montant est signe comme sur le releve (un avoir rembourse
+ * sort de la banque). Meme date que celle de l'ecriture de TVA du fichier.
+ */
+export function genererCsvReglements(invoices: FactureExport[], periode?: PeriodeExercice): string {
+  const jour = (d: string) => `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`;
+  const entetes = ["Date de paiement", "Numéro", "Date d'émission", "Client", "SIREN client", "Montant TTC (€)", "Code de paiement", "Remarque"];
+  const rangs = invoices
+    .filter((inv) => inv.status === "paid")
+    .map((inv) => ({ inv, date: fecDate(inv.paid_at || inv.updated_at || inv.issue_date) }))
+    .filter(({ date }) => !periode || (date >= periode.debut && date <= periode.fin))
+    .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1))
+    .map(({ inv, date }) => {
+      const avoir = estAvoir(inv);
+      // Par carte : pas de ligne à ce montant au relevé, et le règlement est
+      // déjà dans les écritures. Sans ce mot, le cabinet le saisirait deux fois.
+      const parCarte = avoir ? inv.rembourse_par_carte : inv.carte;
+      const remarque = [avoir ? "Avoir remboursé" : "", parCarte ? "Par carte (Stripe) : déjà dans les écritures, le relevé ne montre que le versement global" : "", inv.paid_at ? "" : "Date non saisie par le client, à vérifier"].filter(Boolean).join(" ; ");
+      return [
+        jour(date), esc(inv.invoice_number), jour(fecDate(inv.issue_date)), esc(inv.client_company || inv.client_name), esc(inv.client_siren),
+        amt(arrondi2((avoir ? -1 : 1) * (inv.total_ttc ?? 0))), codePaiementFacture(inv) ?? "", remarque,
+      ];
+    });
+  return "\uFEFF" + [entetes, ...rangs].map((r) => r.join(";")).join("\r\n");
+}
+
 /** Contenu du CSV des factures (point-virgule, BOM UTF-8 pour Excel). */
 export function genererCsvFactures(invoices: FactureExport[]): string {
-  function esc(val: string | null | undefined): string {
-    if (!val) return "";
-    const str = String(val).replace(/"/g, '""');
-    return /[;,"\n\r]/.test(str) ? `"${str}"` : str;
-  }
   function fmtDate(d: string | null | undefined): string {
     if (!d) return "";
     return new Date(d).toLocaleDateString("fr-FR");

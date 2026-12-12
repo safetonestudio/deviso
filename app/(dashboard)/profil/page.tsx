@@ -13,7 +13,7 @@ import { PERIODICITES_TVA } from "@/lib/superpdp-constantes";
 import { canName } from "@/lib/plans";
 
 const TVA_REGIMES: { value: TvaRegime; label: string; rate: number; description: string }[] = [
-  { value: "franchise",    label: "Franchise en base : TVA non applicable (art. 293 B CGI)", rate: 0,    description: "Micro-entrepreneur ou CA sous le seuil (36 800 €/an services)" },
+  { value: "franchise",    label: "Franchise en base : TVA non applicable (art. 293 B CGI)", rate: 0,    description: "Micro-entrepreneur ou CA sous le seuil (37 500 €/an services)" },
   { value: "normal",       label: "TVA 20% : Taux normal",                                   rate: 20,   description: "La plupart des prestations de services et ventes" },
   { value: "intermediaire",label: "TVA 10% : Taux intermédiaire",                            rate: 10,   description: "Restauration, travaux de rénovation, transport de personnes" },
   { value: "reduit",       label: "TVA 5,5% : Taux réduit",                                  rate: 5.5,  description: "Alimentation, livres, abonnements énergie, équipements handicap" },

@@ -9,9 +9,11 @@
  *
  * Sans dépendance serveur : importé par l'écran de réglage.
  */
-export type PlanComptesFec = {
+export type ComptesFec = {
   journalVentes: string;
   journalBanque: string;
+  /** Opérations diverses : TVA rendue exigible par un paiement, quand la banque n'est pas exportée. */
+  journalOd: string;
   clients: string;
   ventesServices: string;
   ventesBiens: string;
@@ -40,9 +42,19 @@ export type PlanComptesFec = {
   fraisCarte: string;
 };
 
-export const PLAN_PAR_DEFAUT: PlanComptesFec = {
+/**
+ * Comptes, plus la façon d'écrire les règlements (12/12/2026).
+ *
+ * `sansBanque` : le cabinet reçoit déjà les relevés de ses clients dans son
+ * logiciel. L'export n'écrit alors aucune écriture de banque : importée à côté
+ * du relevé, chacune compterait l'encaissement deux fois.
+ */
+export type PlanComptesFec = ComptesFec & { sansBanque?: boolean };
+
+export const PLAN_PAR_DEFAUT: ComptesFec = {
   journalVentes: "VT",
   journalBanque: "BQ",
+  journalOd: "OD",
   clients: "411000",
   ventesServices: "706000",
   ventesBiens: "707000",
@@ -63,9 +75,10 @@ export const PLAN_PAR_DEFAUT: PlanComptesFec = {
   fraisCarte: "627800",
 };
 
-export const LIBELLES_PLAN: Record<keyof PlanComptesFec, string> = {
+export const LIBELLES_PLAN: Record<keyof ComptesFec, string> = {
   journalVentes: "Journal des ventes",
   journalBanque: "Journal de banque",
+  journalOd: "Journal d'opérations diverses",
   clients: "Compte clients (collectif)",
   ventesServices: "Prestations de services",
   ventesBiens: "Ventes de marchandises",
@@ -90,6 +103,19 @@ const estJournal = (v: unknown) => typeof v === "string" && /^[A-Z0-9]{1,6}$/.te
 const estCompte = (v: unknown) => typeof v === "string" && /^[0-9]{3,12}$/.test(v);
 
 /**
+ * Le journal d'opérations diverses ne sert qu'à l'export sans la banque : il
+ * n'est contrôlé que là. Un plan enregistré avant ce réglage peut déjà
+ * utiliser « OD » ailleurs ; le refuser toujours le ferait retomber, sans
+ * prévenir, sur le plan par défaut.
+ */
+export function conflitJournalOd(plan: PlanComptesFec): string | null {
+  const od = plan.journalOd.slice(0, 2);
+  return [plan.journalVentes, plan.journalAchats, plan.journalBanque].some((j) => j.slice(0, 2) === od)
+    ? "Le journal d'opérations diverses doit différer des autres journaux dès ses 2 premiers caractères (Quadra n'en lit que 2)"
+    : null;
+}
+
+/**
  * Plan complet et valide à partir d'une saisie partielle, ou une erreur
  * lisible. Les comptes doivent rester dans leur classe (411, 70, 4457, 51) :
  * un compte de TVA saisi en classe 6 fausserait toutes les déclarations.
@@ -98,8 +124,10 @@ export function validerPlan(saisie: unknown): { plan: PlanComptesFec } | { erreu
   if (saisie === null || saisie === undefined) return { plan: PLAN_PAR_DEFAUT };
   if (typeof saisie !== "object") return { erreur: "Plan de comptes invalide" };
   const s = saisie as Record<string, unknown>;
-  const plan = { ...PLAN_PAR_DEFAUT };
-  for (const cle of Object.keys(PLAN_PAR_DEFAUT) as (keyof PlanComptesFec)[]) {
+  const plan: PlanComptesFec = { ...PLAN_PAR_DEFAUT };
+  if (s.sansBanque !== undefined && typeof s.sansBanque !== "boolean") return { erreur: "Réglage de la banque invalide" };
+  if (s.sansBanque === true) plan.sansBanque = true;
+  for (const cle of Object.keys(PLAN_PAR_DEFAUT) as (keyof ComptesFec)[]) {
     const v = typeof s[cle] === "string" ? (s[cle] as string).trim().toUpperCase() : s[cle];
     if (v === undefined || v === "") continue;
     const journal = cle.startsWith("journal");
@@ -108,7 +136,7 @@ export function validerPlan(saisie: unknown): { plan: PlanComptesFec } | { erreu
     }
     plan[cle] = v as string;
   }
-  const classes: [keyof PlanComptesFec, string][] = [
+  const classes: [keyof ComptesFec, string][] = [
     ["clients", "411"], ["ventesServices", "70"], ["ventesBiens", "70"],
     ["tvaCollectee", "4457"], ["tvaNonExigible", "4457"], ["banque", "51"],
     ["fournisseurs", "401"], ["avancesFournisseurs", "409"], ["achatsServices", "60"], ["achatsBiens", "60"],
@@ -132,6 +160,8 @@ export function validerPlan(saisie: unknown): { plan: PlanComptesFec } | { erreu
   if (new Set(deux).size < 3) {
     return { erreur: "Les journaux de ventes, d'achats et de banque doivent différer dès leurs 2 premiers caractères (Quadra n'en lit que 2)" };
   }
+  const conflit = plan.sansBanque ? conflitJournalOd(plan) : null;
+  if (conflit) return { erreur: conflit };
   if (plan.tvaCollectee === plan.tvaNonExigible) return { erreur: "La TVA non exigible doit avoir son propre compte" };
   return { plan };
 }

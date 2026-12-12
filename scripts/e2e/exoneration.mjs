@@ -14,6 +14,7 @@
  */
 
 import { verifier, bilan } from "./lib.mjs";
+import { etatFranchise, messageFranchise } from "../../lib/seuils-micro.ts";
 import { motifExoneration } from "../../lib/exoneration.ts";
 import { cronAutorise } from "../../lib/cron-auth.ts";
 
@@ -224,6 +225,41 @@ for (const pays of ["MC", "RE", "GP"]) {
 }
 
 // ── Le secret des taches planifiees ─────────────────────────────────────────
+
+console.log("");
+console.log("── Regime fige sur la facture : il prime sur le numero de TVA ──");
+console.log("");
+{
+  const microAvecNumero = motifExoneration({ seller_tva_number: "FR12345678901", seller_tva_regime: "franchise", tva_rate: 0, client_country: "FR", operation_category: "services" });
+  verifier("franchise avec un numero de TVA : mention 293 B quand meme", /293 B/.test(microAvecNumero.mention) && microAvecNumero.certaine, microAvecNumero.mention);
+  const assujettiSansNumero = motifExoneration({ seller_tva_number: null, seller_tva_regime: "normal", tva_rate: 0, client_country: "FR", operation_category: "services" });
+  verifier("assujetti sans numero saisi : jamais 293 B, motif demande", !/293 B/.test(assujettiSansNumero.mention) && !assujettiSansNumero.certaine, assujettiSansNumero.mention);
+  const ancienne = motifExoneration({ seller_tva_number: null, tva_rate: 0, client_country: "FR", operation_category: "services" });
+  verifier("facture sans regime fige (anterieure) : lecture d'avant, inchangee", /293 B/.test(ancienne.mention));
+  const ancienneAssujetti = motifExoneration({ seller_tva_number: "FR12345678901", tva_rate: 0, client_country: "FR", operation_category: "services" });
+  verifier("facture anterieure avec numero : toujours pas 293 B", !/293 B/.test(ancienneAssujetti.mention));
+}
+
+console.log("");
+console.log("── Seuils de franchise (art. 293 B, LF 2025) ───────────────────");
+console.log("");
+{
+  const zero = { biens: 0, services: 0 };
+  verifier("30 000 EUR de prestations : franchise", etatFranchise({ biens: 0, services: 30000 }, zero).etat === "ok");
+  const entre = etatFranchise({ biens: 0, services: 39000 }, zero);
+  verifier("39 000 EUR (entre 37 500 et 41 250) : perdue au 1er janvier suivant", entre.etat === "perdue_au_1er_janvier", entre.etat);
+  verifier("… signale en orange", messageFranchise(entre, 2026)?.niveau === "orange");
+  const majore = etatFranchise({ biens: 0, services: 42000 }, zero);
+  verifier("42 000 EUR : perdue tout de suite (seuil majore 41 250)", majore.etat === "perdue_en_cours" && majore.seuil === 41250, majore.etat);
+  verifier("… signale en rouge", messageFranchise(majore, 2026)?.niveau === "rouge");
+  const n1 = etatFranchise({ biens: 0, services: 5000 }, { biens: 0, services: 38000 });
+  verifier("38 000 EUR l'an dernier : perdue depuis le 1er janvier", n1.etat === "perdue_depuis_janvier", n1.etat);
+  const mixte = etatFranchise({ biens: 60000, services: 30000 }, zero);
+  verifier("activite mixte 90 000 EUR au total : seuil des ventes (85 000)", mixte.etat === "perdue_au_1er_janvier" && mixte.categorie === "biens", JSON.stringify(mixte));
+  verifier("ventes 90 000 EUR : sous le majore 93 500, perdue au 1er janvier", etatFranchise({ biens: 90000, services: 0 }, zero).etat === "perdue_au_1er_janvier");
+  verifier("ventes 94 000 EUR : perdue tout de suite", etatFranchise({ biens: 94000, services: 0 }, zero).etat === "perdue_en_cours");
+  verifier("pile au seuil : franchise conservee (« ne depasse pas »)", etatFranchise({ biens: 0, services: 37500 }, zero).etat === "ok");
+}
 
 console.log("");
 console.log("── Taches planifiees : un secret absent ferme la porte ────────");
