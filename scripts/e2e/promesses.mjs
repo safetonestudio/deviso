@@ -189,23 +189,51 @@ verifier("« Couleur d'accent sur vos PDF », elle s'enregistre",
 
 // ── Promesses non couvertes par ce script ────────────────────────────────────
 aVerifierAlaMain("« Dépôt Chorus Pro B2G »", "exige des identifiants PISTE de production, jamais exercé.");
-// ── Le recapitulatif de CA, promis par le tour du produit ────────────────────
+// ── « Suivi du chiffre d'affaires, de la TVA et des échéances » ──────────────
 //
-// Le composant existait, complet, mais n'etait monte nulle part : le tour le
-// promettait (« le widget URSSAF te donne ton CA trimestriel et annuel ») et
-// aucun ecran ne l'affichait. Cette promesse figurait ici meme comme « non
-// prouvee, affichage seul », c'etait vrai, et c'est precisement ce qui l'avait
-// laissee passer. On lit donc le HTML du tableau de bord.
-const html = await fetch(`${BASE}/dashboard`, { headers: { cookie: s.cookie } }).then((r) => r.text());
+// Cette ligne de la grille a déjà été vendue sans être livrée : le composant
+// existait, complet, mais n'était monté nulle part, et la promesse figurait ici
+// comme « non prouvée, affichage seul ». On lit donc les pages rendues.
+//
+// Depuis la refonte de l'Accueil et d'Activité, elle est tenue par DEUX pages :
+// l'Accueil (cumul depuis le 1er janvier, seuil de TVA, échéance URSSAF du
+// trimestre) et Activité (détail mois par mois). Le compte de démonstration est
+// un micro-entrepreneur en franchise, il doit tout voir.
+//
+// On ne cherche que dans le TEXTE VISIBLE : les scripts de la page répètent ses
+// libellés, ils feraient passer le test sur un bloc qui ne s'affiche pas. Et on
+// exige un montant, pas seulement un titre.
+const texteVisible = async (chemin) => {
+  const r = await fetch(`${BASE}${chemin}`, { headers: { cookie: s.cookie } });
+  return (await r.text())
+    .replace(/<script[\s\S]*?<\/script>/g, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<[^>]+>/g, "|")
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/[\u00a0\u202f]/g, " ")
+    .replace(/\|+/g, "|");
+};
+const accueil = await texteVisible("/dashboard");
+const activite = await texteVisible("/stats");
 verifier(
-  "« Suivi CA URSSAF », le CA encaisse mois par mois est bien affiche sur le tableau de bord",
-  /Chiffre d(&#x27;|')affaires encaissé/.test(html),
-  "le graphique du CA encaisse (CaMensuelBarres) n'apparait pas dans la page rendue",
+  "« Suivi du chiffre d'affaires », l'Accueil donne le CA encaissé depuis le 1er janvier",
+  /\|Votre chiffre d'affaires depuis le 1er janvier\|encaissé, hors taxes\|\d[\d ]*\|€\|/.test(accueil),
+  "le bloc ou son montant est absent de l'Accueil",
 );
 verifier(
-  "et il montre le trimestre en cours et le detail mois par mois",
-  /Trimestr/i.test(html) && /(Mensuel|Mois)/i.test(html),
-  "le trimestre ou le detail mensuel sont absents du rendu",
+  "« Suivi de la TVA », l'Accueil situe le CA par rapport au seuil de TVA",
+  /\|Il vous reste \|\d[\d ]* €\| avant le seuil de TVA|atteint le seuil de TVA/.test(accueil),
+  "aucune mention chiffrée du seuil de TVA sur l'Accueil",
+);
+verifier(
+  "« Suivi des échéances », l'Accueil annonce la déclaration URSSAF et le montant du trimestre",
+  /\|Déclarer votre chiffre d'affaires à l'URSSAF\|(1er|2e|3e|4e) trimestre : \d[\d ]* €/.test(accueil),
+  "l'échéance URSSAF ou le montant du trimestre est absent de l'Accueil",
+);
+verifier(
+  "et Activité donne le chiffre d'affaires mois par mois",
+  /\|Chaque mois, comparé à l'an dernier\|encaissé, hors taxes\|[^A-Z]*janv\|févr\|[^A-Z]*nov\|déc\|/.test(activite),
+  "le graphique mensuel est absent d'Activité",
 );
 aVerifierAlaMain("« Sans branding Deviso sur vos documents »", "différence visuelle dans le PDF, non vérifiée automatiquement.");
 aVerifierAlaMain("« 3 utilisateurs inclus, puis un siège par utilisateur »", "dépend de la facturation Stripe réelle, non exercée.");
