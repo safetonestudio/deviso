@@ -14,9 +14,9 @@
 import { verifier, bilan } from "./lib.mjs";
 
 (async () => {
-  const { genererFec, nomFichierFec, periodeAnnee } = await import("@/lib/exports-comptables");
+  const { genererFec, genererCsvReglements, nomFichierFec, periodeAnnee } = await import("@/lib/exports-comptables");
   const { genererQuadra } = await import("@/lib/export-quadra");
-  const { validerPlan } = await import("@/lib/plan-comptes-fec");
+  const { validerPlan, PLAN_PAR_DEFAUT } = await import("@/lib/plan-comptes-fec");
   const ligne = (pu: number, taux: number) => ({ description: "x", quantity: 1, unit_price: pu, total: pu, tva_rate: taux });
 
   const base = { tva_rate: 20, client_siren: "552100554", client_company: "Mairie Test" };
@@ -117,6 +117,34 @@ import { verifier, bilan } from "./lib.mjs";
   verifier("acompte sur une vente de biens, non payé : TVA en attente (44574), pas exigible", acompteBiens.some((l) => l[C.compte] === "445740" && n(l[C.credit]) === 60) && !acompteBiens.some((l) => l[C.compte] === "445710"));
   const venteBiens = lire(genererFec([{ ...base, invoice_number: "2026-051", issue_date: "2026-03-01", status: "sent", total_ht: 300, total_ttc: 360, items: [{ ...ligne(300, 20), nature: "goods" }], operation_category: "goods" }] as never));
   verifier("vente de biens ordinaire : TVA toujours exigible à la facture", venteBiens.some((l) => l[C.compte] === "445710" && n(l[C.credit]) === 60));
+
+  console.log("── Sans la banque : le cabinet a déjà le relevé ───────────────");
+  const sansBanque = { ...PLAN_PAR_DEFAUT, sansBanque: true };
+  const sb = lire(genererFec([...factures, aCheval] as never, sansBanque, [], periodeAnnee(2026)));
+  const surSb = (ref: string, compte: string) => sb.filter((l) => l[C.ref] === ref && l[C.compte] === compte);
+  verifier("aucune écriture de banque : ni journal BQ, ni compte 512", !sb.some((l) => l[C.journal] === "BQ" || l[C.compte] === "512000"));
+  verifier("facture payée : le client reste débiteur, le relevé du cabinet le soldera", surSb("F-1", "411000").length === 1 && n(surSb("F-1", "411000")[0][C.debit]) === 1200);
+  verifier("aucune lettre orpheline : le cabinet lettre avec son relevé", sb.every((l) => l[C.let] === "" && l[C.dateLet] === ""));
+  verifier(
+    "prestation payée : la TVA passe de 44574 à 44571 en opérations diverses, à la date du paiement",
+    surSb("F-1", "445740").some((l) => l[C.journal] === "OD" && n(l[C.debit]) === 200 && l[C.date] === "20260402") &&
+      surSb("F-1", "445710").some((l) => l[C.journal] === "OD" && n(l[C.credit]) === 200),
+  );
+  verifier("avoir remboursé : le virement de TVA est en sens inverse", surSb("AV-1", "445740").some((l) => l[C.journal] === "OD" && n(l[C.credit]) === 20));
+  verifier("option débits, vente impayée : rien en opérations diverses", !sb.some((l) => l[C.journal] === "OD" && ["F-2", "F-3"].includes(l[C.ref])));
+  verifier("payée l'année suivante : sa TVA reste en attente dans l'exercice", !sb.some((l) => l[C.journal] === "OD" && l[C.ref] === "F-12"));
+  const soldeTva = (ls: string[][], compte: string) => Math.round(ls.filter((l) => l[C.compte] === compte).reduce((s, l) => s + n(l[C.debit]) - n(l[C.credit]), 0) * 100);
+  verifier("même TVA exigible et en attente qu'avec la banque", ["445710", "445740"].every((x) => soldeTva(sb, x) === soldeTva(fec2026, x)));
+  const csv = genererCsvReglements([...factures, aCheval] as never, periodeAnnee(2026)).split("\r\n").slice(1).map((l) => l.split(";"));
+  verifier("liste des règlements : les trois documents payés en 2026, par date", csv.map((l) => l[1]).join() === "F-3,F-1,AV-1", csv.map((l) => l[1]).join());
+  verifier("liste des règlements : date du paiement, montant signé", csv[1][0] === "02/04/2026" && csv[1][5] === "1200,00" && csv[2][5] === "-120,00");
+  const csv2027 = genererCsvReglements([{ ...aCheval, paid_at: null, updated_at: "2027-01-10T09:00:00+00:00", issue_date: "2026-12-15" }] as never, periodeAnnee(2027)).split("\r\n")[1].split(";");
+  verifier("liste des règlements : code de paiement présent, date non saisie signalée", csv2027[6].startsWith("RF") && csv2027[7].includes("à vérifier"), csv2027.join(";"));
+  const reglage = validerPlan({ sansBanque: true });
+  verifier("le réglage est gardé par la validation du plan", "plan" in reglage && reglage.plan.sansBanque === true);
+  verifier("contre-épreuve : un réglage qui n'est pas oui ou non est refusé", "erreur" in validerPlan({ sansBanque: "oui" }));
+  verifier("contre-épreuve : journal OD déjà pris, refusé sans la banque", "erreur" in validerPlan({ sansBanque: true, journalAchats: "OD" }));
+  verifier("un ancien plan qui utilise « OD » reste valide avec la banque", "plan" in validerPlan({ journalAchats: "OD" }));
 
   console.log("── Nom de fichier ─────────────────────────────────────────────");
   verifier("nom réglementaire SIREN + FEC + clôture", nomFichierFec("552 100 554 00010", "2026", "x") === "552100554FEC20261231.txt");

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { validerPlan } from "@/lib/plan-comptes-fec";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -21,7 +22,9 @@ export default async function CabinetDossiers() {
   const maintenant = new Date();
   const dossiers = await syntheseDossiers(admin, ownerIds, maintenant);
   // Réglages d'export du cabinet (Paramètres > Logiciel et export) : son propre profil.
-  const { data: prefs } = await supabase.from("profiles").select("logiciel_comptable, export_pdf_defaut").eq("id", user.id).maybeSingle();
+  const { data: prefs } = await supabase.from("profiles").select("logiciel_comptable, export_pdf_defaut, plan_comptes_fec").eq("id", user.id).maybeSingle();
+
+  const plan = validerPlan(prefs?.plan_comptes_fec ?? null);
 
   return (
     <div className="w-full">
@@ -51,6 +54,7 @@ export default async function CabinetDossiers() {
           annee={maintenant.getFullYear()}
           logiciel={prefs?.logiciel_comptable ?? null}
           pdfDefaut={prefs?.export_pdf_defaut === true}
+          sansBanqueDefaut={"plan" in plan && plan.plan.sansBanque === true}
         />
       )}
     </div>

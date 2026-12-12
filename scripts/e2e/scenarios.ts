@@ -304,6 +304,29 @@ const egal = (a: number, b: number) => Math.abs(a - b) < 0.005;
     verifier("Quadra : mêmes soldes que le FEC, compte par compte", ecartsQ.length === 0, ecartsQ.map((k) => `${k} FEC ${fParCompte.get(k)} / Quadra ${qParCompte.get(k)}`).join(", "));
     verifier("Quadra : enregistrements M de 251 caractères", mq.every((l) => l.length === 251));
 
+    // Sans les écritures de banque (12/12/2026) : le cabinet reçoit déjà le
+    // relevé. Par le choix de la fenêtre d'export (banque=0), puis par le réglage
+    // de ses paramètres : même fichier ; et « avec la banque » reste possible.
+    if (!sc.planCabinet) {
+      const chemin = `/api/cabinet/export?format=fec&year=${sc.annee}&clients=${client.userId}`;
+      const lignesDe = (t: string) => t.split("\r\n").map((l) => l.split("\t")).filter((c) => c.length >= 18 && /^\d{8}$/.test(c[3])).map((c) => c.slice(0, 17)); // la dernière ligne touche les octets du zip
+      const parChoix = await telecharger(`${chemin}&banque=0`, cabinet.cookie);
+      const r1 = await cabinet.call("/api/profile", { method: "PATCH", body: JSON.stringify({ plan_comptes_fec: { sansBanque: true } }) });
+      const parReglage = await telecharger(chemin, cabinet.cookie);
+      const avecBanque = await telecharger(`${chemin}&banque=1`, cabinet.cookie);
+      await cabinet.call("/api/profile", { method: "PATCH", body: JSON.stringify({ plan_comptes_fec: null }) });
+      const sansB = lignesDe(texte(parChoix.octets));
+      verifier("sans la banque : réglage enregistré, archives téléchargées", r1.status === 200 && parChoix.status === 200 && parReglage.status === 200, `${r1.status} ${parChoix.status} ${parReglage.status}`);
+      verifier("sans la banque : ni journal BQ ni compte 512", !sansB.some((c) => c[0] === "BQ" || c[4] === "512000"));
+      const soldeDe = (ls: string[][], compte: string) => ls.filter((c) => c[4] === compte).reduce((s, c) => s + nb(c[11]) - nb(c[12]), 0);
+      verifier("sans la banque : mêmes produits, même TVA, mêmes achats", [...new Set(lignes.map((c) => c[4]))].filter((x) => !["411000", "512000"].includes(x)).every((x) => egal(soldeDe(sansB, x), soldeDe(lignes, x))), [...new Set(lignes.map((c) => c[4]))].map((x) => `${x} ${soldeDe(sansB, x).toFixed(2)}/${soldeDe(lignes, x).toFixed(2)}`).join(", "));
+      const payees = new Set(lignes.filter((c) => c[0] === "BQ").map((c) => c[8]));
+      const liste = texte(parChoix.octets).split("\r\n").filter((l) => /^\d{2}\/\d{2}\/\d{4};/.test(l)).map((l) => l.split(";")[1]);
+      verifier("sans la banque : la liste nomme chaque facture payée", liste.length === payees.size && liste.every((x) => payees.has(x)), `${liste.length} listées, ${payees.size} payées`);
+      verifier("sans la banque : le réglage donne le même fichier que le choix", JSON.stringify(lignesDe(texte(parReglage.octets))) === JSON.stringify(sansB));
+      verifier("réglage actif, dossier exporté avec la banque : fichier habituel", texte(avecBanque.octets) === texte(fecCabinet.octets));
+    }
+
     // Alertes « à vérifier » de la note de l'archive : chacune attendue, aucune autre.
     const zip = texte(archive.octets);
     const acomptes = (zip.match(/acompte correspondant non retrouvé/g) ?? []).length;

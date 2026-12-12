@@ -2,6 +2,7 @@ import { arrondi2, tvaSurBase } from "./montants";
 import { ventilationTva, tauxLigne, type LigneMontant } from "./tva";
 import { estNatureLigne } from "./nature-operation";
 import { statutFacture } from "./statuts";
+import { codePaiementFacture } from "./reference-paiement";
 import { PLAN_PAR_DEFAUT, type PlanComptesFec } from "./plan-comptes-fec";
 
 /**
@@ -336,8 +337,8 @@ type Ligne = LigneEcriture;
 /** Ecriture triee et numerotee, commune au FEC et aux formats des logiciels. Dates AAAAMMJJ. */
 export type EcritureComptable = {
   journal: string; journalLib: string; num: string; date: string; ref: string; lib: string;
-  /** Vente (porte la piece : le PDF de la facture), reglement ou achat. */
-  nature: "vente" | "reglement" | "achat";
+  /** Vente (porte la piece : le PDF de la facture), reglement, achat, ou TVA rendue exigible (export sans la banque). */
+  nature: "vente" | "reglement" | "achat" | "tva";
   lignes: LigneEcriture[];
 };
 type Ecriture = Omit<EcritureComptable, "num"> & { ordre: number };
@@ -400,7 +401,9 @@ export function ecrituresComptables(
     // une facture encaissee apres la cloture reste ouverte au 411 de cet
     // exercice ; un reglement d'une facture d'un exercice precedent se lettre
     // chez le cabinet, avec l'ecriture qu'il a deja.
-    const lettrer = venteDans && reglementDans;
+    // Sans la banque, le reglement n'est pas dans le fichier : c'est le releve du
+    // cabinet qui soldera le client, et lui qui lettrera.
+    const lettrer = venteDans && reglementDans && !plan.sansBanque;
     const stable = rangLettrageStable(ref, avoir);
     const rang = stable ?? undefined;
     const lettre = !lettrer ? undefined : stable !== null ? codeLettrage(stable) : `Z${codeLettrage(nLettrage++)}`;
@@ -443,16 +446,23 @@ export function ecrituresComptables(
 
     if (reglementDans) {
       const payLib = `${avoir ? "Remboursement" : "Reglement"} ${ref}`;
+      // Le paiement rend la TVA exigible : du compte d'attente au 44571.
+      const virementTva: Ligne[] = tvasAttente.flatMap((t) => [
+        { compte: plan.tvaNonExigible, compteLib: `TVA collectee non exigible ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, true) },
+        { compte: plan.tvaCollectee, compteLib: `TVA collectee ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, false) },
+      ]);
+      if (plan.sansBanque) {
+        // Le cabinet a deja le mouvement bancaire. Reste le virement de la TVA,
+        // que son releve ne peut pas deviner : en operations diverses.
+        if (virementTva.length > 0) ecritures.push({ journal: plan.journalOd, journalLib: "Operations diverses", date: payDate, ref, lib: `TVA exigible ${ref}`, nature: "tva", lignes: virementTva, ordre: i * 2 + 1 });
+        return;
+      }
       const lignesBanque: Ligne[] = [
         // Un avoir rembourse sort de la banque, il n'y entre pas.
         { compte: plan.banque, compteLib: "Banque", auxNum: "", auxLib: "", ...sens(ttc, true) },
         { compte: plan.clients, compteLib: "Clients", auxNum: cCode, auxLib: clientLib, ...sens(ttc, false), lettrage: lettre, dateLet: lettre ? payDate : undefined, rangLettrage: lettre ? rang : undefined, siren: inv.client_siren, tiers: "client" },
       ];
-      // Le paiement rend la TVA exigible : du compte d'attente au 44571.
-      for (const t of tvasAttente) {
-        lignesBanque.push({ compte: plan.tvaNonExigible, compteLib: `TVA collectee non exigible ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, true) });
-        lignesBanque.push({ compte: plan.tvaCollectee, compteLib: `TVA collectee ${t.taux}%`, auxNum: "", auxLib: "", ...sensSigne(t.attente, false) });
-      }
+      lignesBanque.push(...virementTva);
       ecritures.push({ journal: plan.journalBanque, journalLib: "Banque", date: payDate, ref, lib: payLib, nature: "reglement", lignes: lignesBanque, ordre: i * 2 + 1 });
     }
   });
@@ -637,13 +647,40 @@ export function nomFichierFec(siren: string | null | undefined, annee: string, r
   return chiffres.length >= 9 ? `${chiffres.slice(0, 9)}FEC${annee}1231.txt` : `FEC_${annee}_${repli}.txt`;
 }
 
+/** Valeur d'une colonne CSV, entre guillemets si elle contient un separateur. */
+function esc(val: string | null | undefined): string {
+  if (!val) return "";
+  const str = String(val).replace(/"/g, '""');
+  return /[;,"\n\r]/.test(str) ? `"${str}"` : str;
+}
+
+/**
+ * Liste des factures encaissees de l'exercice, jointe a l'export sans la
+ * banque : le cabinet y lit a quelle facture correspond chaque mouvement de
+ * son releve. Le montant est signe comme sur le releve (un avoir rembourse
+ * sort de la banque). Meme date que celle de l'ecriture de TVA du fichier.
+ */
+export function genererCsvReglements(invoices: FactureExport[], periode?: PeriodeExercice): string {
+  const jour = (d: string) => `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`;
+  const entetes = ["Date de paiement", "Numéro", "Date d'émission", "Client", "SIREN client", "Montant TTC (€)", "Code de paiement", "Remarque"];
+  const rangs = invoices
+    .filter((inv) => inv.status === "paid")
+    .map((inv) => ({ inv, date: fecDate(inv.paid_at || inv.updated_at || inv.issue_date) }))
+    .filter(({ date }) => !periode || (date >= periode.debut && date <= periode.fin))
+    .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1))
+    .map(({ inv, date }) => {
+      const avoir = estAvoir(inv);
+      const remarque = [avoir ? "Avoir remboursé" : "", inv.paid_at ? "" : "Date non saisie par le client, à vérifier"].filter(Boolean).join(" ; ");
+      return [
+        jour(date), esc(inv.invoice_number), jour(fecDate(inv.issue_date)), esc(inv.client_company || inv.client_name), esc(inv.client_siren),
+        amt(arrondi2((avoir ? -1 : 1) * (inv.total_ttc ?? 0))), codePaiementFacture(inv) ?? "", remarque,
+      ];
+    });
+  return "\uFEFF" + [entetes, ...rangs].map((r) => r.join(";")).join("\r\n");
+}
+
 /** Contenu du CSV des factures (point-virgule, BOM UTF-8 pour Excel). */
 export function genererCsvFactures(invoices: FactureExport[]): string {
-  function esc(val: string | null | undefined): string {
-    if (!val) return "";
-    const str = String(val).replace(/"/g, '""');
-    return /[;,"\n\r]/.test(str) ? `"${str}"` : str;
-  }
   function fmtDate(d: string | null | undefined): string {
     if (!d) return "";
     return new Date(d).toLocaleDateString("fr-FR");

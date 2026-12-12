@@ -45,11 +45,13 @@ export function CabinetPortefeuille({
   annee,
   logiciel,
   pdfDefaut,
+  sansBanqueDefaut,
 }: {
   dossiers: DossierVue[];
   annee: number;
   logiciel: string | null;
   pdfDefaut: boolean;
+  sansBanqueDefaut: boolean;
 }) {
   const [filtre, setFiltre] = useState<Niveau | "tous">("tous");
 
@@ -100,6 +102,7 @@ export function CabinetPortefeuille({
           annee={annee}
           logiciel={logiciel}
           pdfDefaut={pdfDefaut}
+          sansBanqueDefaut={sansBanqueDefaut}
         />
       </div>
 

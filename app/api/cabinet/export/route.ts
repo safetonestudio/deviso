@@ -3,13 +3,13 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dossiersDuCabinet } from "@/lib/cabinet-acces";
 import { journaliser } from "@/lib/cabinet-journal";
-import { genererFec, genererCsvFactures, nomFichierFec, segmentFichier, periodeAnnee, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
+import { genererFec, genererCsvFactures, genererCsvReglements, nomFichierFec, segmentFichier, periodeAnnee, STATUTS_FEC, EcritureDesequilibree } from "@/lib/exports-comptables";
 import { lireFacturesExercice } from "@/lib/factures-exercice";
 import { genererQuadra, nomPieceQuadra } from "@/lib/export-quadra";
 import { chargerAchats } from "@/lib/achats-export";
 import type { AchatExport } from "@/lib/exports-comptables";
 import { creerZip, type FichierZip } from "@/lib/zip";
-import { validerPlan, PLAN_PAR_DEFAUT } from "@/lib/plan-comptes-fec";
+import { validerPlan, conflitJournalOd, PLAN_PAR_DEFAUT, type PlanComptesFec } from "@/lib/plan-comptes-fec";
 import { generateFacturXPdf } from "@/lib/facturx";
 import { documentLie } from "@/lib/document-lie";
 import type { Invoice } from "@/types";
@@ -24,6 +24,7 @@ const MAX_PDF = 150;
  * Export comptable depuis le cockpit cabinet.
  *
  * GET /api/cabinet/export?format=fec|quadra|csv&year=2026&clients=<id>,<id>
+ * `banque=0|1` : sans ou avec les écritures de banque (défaut : réglage du cabinet).
  * Sans `clients` : tout le portefeuille. Un seul dossier : le fichier
  * directement. Plusieurs : une archive ZIP, un fichier par dossier.
  *
@@ -79,7 +80,13 @@ async function exporter(req: NextRequest) {
   // ses FEC. Un plan illisible retombe sur le plan par défaut, jamais d'erreur.
   const { data: profilCabinet } = await admin.from("profiles").select("plan_comptes_fec").eq("id", user.id).maybeSingle();
   const lu = validerPlan(profilCabinet?.plan_comptes_fec ?? null);
-  const plan = "plan" in lu ? lu.plan : PLAN_PAR_DEFAUT;
+  const planRegle: PlanComptesFec = "plan" in lu ? lu.plan : PLAN_PAR_DEFAUT;
+  // Écritures de banque : le réglage du cabinet, sauf choix contraire dans la
+  // fenêtre d'export (banque=0 ou 1) pour un dossier qui fait exception.
+  const banque = params.get("banque");
+  const plan: PlanComptesFec = { ...planRegle, sansBanque: banque === "0" ? true : banque === "1" ? false : planRegle.sansBanque === true };
+  const conflit = ecritures && plan.sansBanque ? conflitJournalOd(plan) : null;
+  if (conflit) return NextResponse.json({ error: `${conflit}. À changer dans Paramètres, « Comptes du FEC ».` }, { status: 422 });
 
   const fichiers: FichierZip[] = [];
   /** Achats qu'on n'a pas pu convertir en euros, par dossier : jamais tus. */
@@ -119,6 +126,12 @@ async function exporter(req: NextRequest) {
     let base = segmentFichier(p?.company_name || p?.full_name || "dossier");
     if (nomsPris.has(base)) base = `${base}_${ownerId.slice(0, 6)}`;
     nomsPris.add(base);
+
+    // Sans la banque, la liste « telle facture, payée à telle date » accompagne
+    // toujours les écritures : un dossier seul part donc aussi en archive.
+    if (ecritures && plan.sansBanque) {
+      fichiers.push({ nom: `${avecPdf ? `${base}/` : ""}Reglements_${year}_${base}.csv`, contenu: genererCsvReglements(pourEcritures, periode) });
+    }
 
     if (!avecPdf) {
       fichiers.push(
@@ -175,7 +188,7 @@ async function exporter(req: NextRequest) {
     user.id,
     format === "csv" ? "export_csv" : "export_fec",
     selection.length === 1 ? selection[0] : null,
-    `${year} · ${selection.length} dossier${selection.length > 1 ? "s" : ""}`,
+    `${year} · ${selection.length} dossier${selection.length > 1 ? "s" : ""}${ecritures && plan.sansBanque ? " · sans la banque" : ""}`,
   );
 
   // Un achat non converti : un fichier seul le tairait, on refuse en le
