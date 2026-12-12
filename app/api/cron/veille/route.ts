@@ -5,6 +5,7 @@ import { cronAutorise } from "@/lib/cron-auth";
 import { appUrl } from "@/lib/public-url";
 import { comptesReels, cheminsCritiques } from "@/lib/veille/controles";
 import { appliquerVeille } from "@/lib/veille/alerte";
+import { ecartsComptesReels } from "@/lib/veille/ecarts";
 import type { Resultat } from "@/lib/veille/decision";
 
 // Le banc d'essai rejoue ses scénarios par les vraies routes. Au-delà de 170 s
@@ -44,7 +45,9 @@ export async function GET(req: NextRequest) {
     if (!essai) {
       const reels = await comptesReels(admin);
       resultats.push(...reels.resultats);
-      horsSurveillance = reels.horsSurveillance;
+      const ecarts = await ecartsComptesReels(admin);
+      resultats.push(...ecarts.resultats);
+      horsSurveillance = [...reels.horsSurveillance, ...ecarts.horsSurveillance];
     }
     const b = await cheminsCritiques(admin, { base, scenarios, casser, budgetMs: essai ? 120_000 : 170_000 });
     resultats.push(...b.resultats);

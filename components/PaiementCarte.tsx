@@ -84,7 +84,7 @@ export function PaiementCarte() {
       <div className="flex items-center gap-2 mb-3">
         <CreditCard size={16} className="text-emerald-400" />
         <h2 className="font-semibold text-ink">Paiement par carte</h2>
-        {etat.test && <span className="text-xs text-amber-400 border border-amber-500/30 rounded px-1.5">mode test</span>}
+        {etat.test && <span className="text-xs text-amber-400 border border-amber-500/30 rounded-sm px-1.5">mode test</span>}
       </div>
 
       {!c ? (

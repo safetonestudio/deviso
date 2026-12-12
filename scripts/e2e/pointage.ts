@@ -131,7 +131,11 @@ import { openSession, anonymous, linkAsTeamMember, verifier, bilan } from "./lib
 
   await owner.call(`/api/invoices/${id}`, { method: "PATCH", body: doc({ status: "sent" }) });
   const lue = (await owner.call(`/api/invoices/${id}`)).body?.invoice;
-  verifier("la facture envoyée et échue est « à pointer »", !!lue && estAPointer(lue, new Date()), `statut ${lue?.status}, échéance ${lue?.due_date}`);
+  // La base date une facture du jour de son émission (01/12/2026) et recule
+  // l'échéance d'autant : on se place donc au lendemain de l'échéance relue.
+  const lendemain = new Date(new Date(`${lue?.due_date}T12:00:00Z`).getTime() + 86400000);
+  verifier("envoyée, pas encore échue : rien à pointer", !!lue && !estAPointer(lue, new Date()), `échéance ${lue?.due_date}`);
+  verifier("envoyée et échue : « à pointer »", !!lue && estAPointer(lue, lendemain), `statut ${lue?.status}, échéance ${lue?.due_date}`);
   verifier("colonnes de pointage présentes à la relecture", lue && "pointage_demande_nb" in lue && "pointage_pas_encore_at" in lue);
 
   const anon = await anonymous.call(`/api/invoices/${id}/pas-encore`, { method: "POST" });

@@ -69,7 +69,11 @@ export async function jouerScenario(
   // Remise à zéro du dossier sur la période, puis injection.
   await admin.from("superpdp_invoices").delete().eq("user_id", client.userId).eq("direction", "in").gte("issue_date", debut).lte("issue_date", fin);
   await admin.from("superpdp_achats_int").delete().eq("user_id", client.userId).gte("date_facture", debut).lte("date_facture", fin);
-  const { error: eVentes } = await admin.from("invoices").delete().eq("user_id", client.userId).gte("issue_date", debut).lte("issue_date", fin);
+  // TOUTES les ventes du compte jetable, pas seulement celles de la période : à
+  // l'émission, la base ramène à aujourd'hui une facture plus ancienne que la
+  // dernière émise (chronologie). La facture échue du contrôle des relances
+  // faisait ainsi basculer les ventes de 2023 en 2026, et l'export sortait vide.
+  const { error: eVentes } = await admin.from("invoices").delete().eq("user_id", client.userId);
   if (eVentes) return [`remise à zéro des ventes (${eVentes.message})`];
   await admin.from("profiles").update({ tva_regime: sc.dossier.tva_regime, statut_juridique: sc.dossier.statut_juridique ?? null }).eq("id", client.userId);
 
@@ -142,8 +146,16 @@ export async function jouerScenario(
     const corps = await json(cree);
     const id = corps?.invoice?.id;
     if (!id) return [`création d'une vente par l'API (HTTP ${cree.status} ${JSON.stringify(corps).slice(0, 120)})`];
-    await appel(`/api/invoices/${id}`, client.cookie, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
-    if (v.payeeLe) await appel(`/api/invoices/${id}`, client.cookie, { method: "PATCH", body: JSON.stringify({ status: "paid", paid_at: v.payeeLe, payment_mode: "virement" }) });
+    // Chaque étape est contrôlée : un refus, ou une date déplacée par la base, se
+    // dit ici au lieu de ressortir en « export vide » incompréhensible.
+    const emise = await appel(`/api/invoices/${id}`, client.cookie, { method: "PATCH", body: JSON.stringify({ status: "sent" }) });
+    const corpsEmise = await json(emise);
+    if (emise.status !== 200) return [`émission de la vente « ${v.client} » : HTTP ${emise.status} ${JSON.stringify(corpsEmise).slice(0, 120)}`];
+    if (corpsEmise?.invoice?.issue_date !== v.date) return [`émission de la vente « ${v.client} » : datée du ${corpsEmise?.invoice?.issue_date} au lieu du ${v.date}`];
+    if (v.payeeLe) {
+      const payee = await appel(`/api/invoices/${id}`, client.cookie, { method: "PATCH", body: JSON.stringify({ status: "paid", paid_at: v.payeeLe, payment_mode: "virement" }) });
+      if (payee.status !== 200) return [`paiement de la vente « ${v.client} » : HTTP ${payee.status} ${JSON.stringify(await json(payee)).slice(0, 120)}`];
+    }
   }
 
   if (sc.ventesEnMasse) {

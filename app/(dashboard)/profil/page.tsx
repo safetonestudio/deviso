@@ -404,6 +404,18 @@ Les présentes CGV sont soumises au droit français. Tout litige relève de la c
   const selectedRegime = TVA_REGIMES.find((r) => r.value === profile.tva_regime) ?? TVA_REGIMES[0];
   const inputCls = "w-full bg-ds-bg border border-ds-border text-ink placeholder:text-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30";
   const [vue, setVue] = useState<string>("identite");
+  // Lien direct vers un réglage (« /profil#raccordement ») : sans cela, tout
+  // lien ouvrait l'identité. « #tva » est l'ancien nom de « statut-tva ».
+  useEffect(() => {
+    const suivre = () => {
+      const ancre = window.location.hash.slice(1);
+      const cible = ancre === "tva" ? "statut-tva" : ancre;
+      if (PARAM_SECTIONS.some((g) => g.liens.some((l) => l.id === cible))) setVue(cible);
+    };
+    suivre();
+    window.addEventListener("hashchange", suivre);
+    return () => window.removeEventListener("hashchange", suivre);
+  }, []);
   const subdomainChanged = subdomainInput.trim().toLowerCase() !== (profile.subdomain || "");
   const canSaveSubdomain = subdomainChanged && (subdomainStatus === "available" || subdomainInput.trim() === "");
 

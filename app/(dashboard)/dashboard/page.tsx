@@ -23,6 +23,9 @@ import {
   type Echeance,
 } from "@/lib/tableau-de-bord";
 import { Agenda, Bande, Carte, Constat, Fil, ListeActions, Vide } from "@/components/tableau-de-bord/Blocs";
+import { syntheseDossiers } from "@/lib/cabinet-dossiers";
+import { pointsTitulaire } from "@/lib/points-titulaire";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { ListeDefilante } from "@/components/graphes/ListeDefilante";
 import { CourbeCumul } from "@/components/graphes/CourbeCumul";
 
@@ -42,7 +45,7 @@ export default async function DashboardPage() {
   // membre ne voit que ce qu'il a créé, comme dans ses listes.
   const [{ factures, devis }, { data: profile }, { data: profilEspace }, { data: compteUrssaf }] = await Promise.all([
     lireDonneesTb(supabase, workspaceId, isMember ? user.id : null),
-    supabase.from("profiles").select("plan").eq("id", user.id).single(),
+    supabase.from("profiles").select("plan, is_demo").eq("id", user.id).single(),
     supabase.from("profiles").select("tva_regime, tva_periodicite, statut_juridique").eq("id", workspaceId).maybeSingle(),
     supabase.from("urssaf_tdae_comptes").select("categorie_ca, acre").eq("user_id", workspaceId).maybeSingle(),
   ]);
@@ -110,7 +113,17 @@ export default async function DashboardPage() {
   const encaisseMoisPrecedent = encaisseTtcDuMois(factures, aaaaMm(mp.a, mp.m));
 
   // ── À faire, à venir, récemment ──
-  const actions = aFaire(factures, devis, aujourdhui);
+  const commerce = aFaire(factures, devis, aujourdhui);
+  // Points de conformité, mêmes règles que l'espace cabinet (titulaire d'une
+  // formule seulement ; la démonstration n'est raccordée à rien). Une lecture
+  // impossible ne doit pas faire tomber l'Accueil.
+  const points = !isMember && isPaid && !profile?.is_demo
+    ? await syntheseDossiers(createAdminClient(), [workspaceId], now, { achats: false })
+        .then(([s]) => pointsTitulaire(s?.anomalies ?? []))
+        .catch((e) => { console.error("[accueil] points de conformité", e); return { urgents: [], autres: [] }; })
+    : { urgents: [], autres: [] };
+  const liste = [...points.urgents, ...commerce.actions, ...points.autres];
+  const actions = { total: liste.length, actions: liste };
   const agenda: Echeance[] = aVenir(factures, devis, aujourdhui);
 
   // Déclaration URSSAF, micro-entrepreneur seulement : la prochaine date

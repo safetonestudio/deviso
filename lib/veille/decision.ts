@@ -2,12 +2,15 @@
  * Veille quotidienne : décider s'il faut écrire, et quoi (20/11/2026).
  *
  * Fonction pure, sans base ni réseau : c'est elle qui garantit « une seule
- * alerte par panne ». Règle :
+ * alerte par panne », plus un rappel par semaine. Règle :
  *
  *  - un contrôle qui passe au rouge déclenche une alerte (une seule, qui liste
  *    aussi les pannes encore en cours, pour que le message se suffise) ;
  *  - tant que l'ensemble des contrôles en panne ne change pas, rien ne part,
  *    même si le détail du message d'erreur varie d'un jour à l'autre ;
+ *  - mais une panne qui dure est RAPPELÉE tous les sept jours (12/12/2026) : du
+ *    02/12 au 12/12, cinq contrôles sont restés rouges sans un mot, et une vraie
+ *    panne sur ces chemins serait passée inaperçue ;
  *  - quand un contrôle redevient vert, un message le dit : « retour à la
  *    normale » si plus rien n'est en panne, sinon « amélioration » (ce qui est
  *    réparé, et ce qui reste) ;
@@ -21,7 +24,7 @@ export type Pannes = Record<string, Panne>;
 export type Resultat = { id: string; libelle: string; ok: boolean; detail?: string };
 
 export type Alerte = {
-  genre: "panne" | "amelioration" | "retour";
+  genre: "panne" | "rappel" | "amelioration" | "retour";
   sujet: string;
   texte: string;
   html: string;
@@ -30,10 +33,21 @@ export type Alerte = {
   enCours: string[];
 };
 
+/**
+ * La veille a-t-elle cessé de passer ? Elle tourne chaque jour : au-delà de
+ * 24 h sans passage, son silence ne veut plus dire « tout va bien ».
+ */
+export const veilleArretee = (dernierPassage: string | null | undefined, maintenant: Date) =>
+  !dernierPassage || maintenant.getTime() - new Date(dernierPassage).getTime() > 24 * 60 * 60 * 1000;
+
+/** Délai avant de rappeler une panne qui dure. Une heure de marge : le cron ne passe pas à la seconde près. */
+export const RAPPEL_MS = 7 * 24 * 60 * 60 * 1000 - 60 * 60 * 1000;
+
 export function decider(
   precedentes: Pannes,
   resultats: Resultat[],
   maintenant: Date,
+  derniereAlerte: string | null = null,
 ): { pannes: Pannes; alerte: Alerte | null } {
   const pannes: Pannes = {};
   for (const r of resultats) {
@@ -47,14 +61,18 @@ export function decider(
   }
   const nouvelles = Object.keys(pannes).filter((id) => !(id in precedentes));
   const reparees = Object.keys(precedentes).filter((id) => !(id in pannes));
-  if (nouvelles.length === 0 && reparees.length === 0) return { pannes, alerte: null };
-
   const enCours = Object.keys(pannes).filter((id) => !nouvelles.includes(id));
-  const genre: Alerte["genre"] = nouvelles.length > 0 ? "panne" : Object.keys(pannes).length === 0 ? "retour" : "amelioration";
+  const inchange = nouvelles.length === 0 && reparees.length === 0;
+  const aRappeler = enCours.length > 0 && !!derniereAlerte && maintenant.getTime() - new Date(derniereAlerte).getTime() >= RAPPEL_MS;
+  if (inchange && !aRappeler) return { pannes, alerte: null };
+
+  const genre: Alerte["genre"] = inchange ? "rappel" : nouvelles.length > 0 ? "panne" : Object.keys(pannes).length === 0 ? "retour" : "amelioration";
   const nb = (n: number, mot: string) => `${n} ${mot}${n > 1 ? "s" : ""}`;
   const sujet =
     genre === "panne"
       ? `Veille Deviso · ${nb(nouvelles.length, "chemin")} en panne`
+      : genre === "rappel"
+        ? `Veille Deviso · rappel, ${nb(enCours.length, "panne")} toujours en cours`
       : genre === "retour"
         ? "Veille Deviso · retour à la normale"
         : `Veille Deviso · ${nb(reparees.length, "chemin")} réparé${reparees.length > 1 ? "s" : ""}, ${nb(Object.keys(pannes).length, "panne")} en cours`;
@@ -62,13 +80,13 @@ export function decider(
   const jour = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
   const lignes: { titre: string; items: string[] }[] = [];
   if (nouvelles.length) lignes.push({ titre: "Nouvelle panne", items: nouvelles.map((id) => `${pannes[id].libelle} : ${pannes[id].detail || "sans détail"}`) });
-  if (enCours.length) lignes.push({ titre: "Toujours en panne (déjà signalé)", items: enCours.map((id) => `${pannes[id].libelle}, depuis le ${jour(pannes[id].depuis)}`) });
+  if (enCours.length) lignes.push({ titre: "Toujours en panne (déjà signalé)", items: enCours.map((id) => `${pannes[id].libelle}, depuis le ${jour(pannes[id].depuis)}${genre === "rappel" && pannes[id].detail ? ` : ${pannes[id].detail}` : ""}`) });
   if (reparees.length) lignes.push({ titre: "Revenu à la normale", items: reparees.map((id) => `${precedentes[id].libelle} (en panne depuis le ${jour(precedentes[id].depuis)})`) });
 
   const pied =
     genre === "retour"
       ? "Tous les contrôles de la veille passent. Plus aucun message tant que rien ne casse."
-      : "Ce message ne sera pas répété : la veille se tait tant que la même panne dure, et écrira quand elle sera réparée.";
+      : "Tant que la même panne dure, la veille ne la rappelle qu'une fois par semaine. Elle écrira dès qu'elle sera réparée, ou si une autre apparaît.";
   const texte = [
     ...lignes.flatMap((b) => [b.titre, ...b.items.map((i) => `- ${i}`), ""]),
     pied,

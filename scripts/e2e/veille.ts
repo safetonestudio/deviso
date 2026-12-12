@@ -29,7 +29,7 @@ if (existsSync(".env.local")) {
 }
 
 (async () => {
-  const { decider } = await import("@/lib/veille/decision");
+  const { decider, veilleArretee } = await import("@/lib/veille/decision");
   const { createAdminClient } = await import("@/lib/supabase/admin");
 
   // ── 1. La règle ─────────────────────────────────────────────────────────────
@@ -48,6 +48,17 @@ if (existsSync(".env.local")) {
   const encore = decider(casse.pannes, [r("a", false, "HTTP 502, autre message"), r("b", true)], t1);
   verifier("même panne, autre message d'erreur : silence", encore.alerte === null);
   verifier("la panne garde sa date de début", encore.pannes.a?.depuis === t0.toISOString());
+
+  // Une panne qui dure se rappelle une fois par semaine (elle est restée muette du 02/12 au 12/12).
+  const j = (n: number) => new Date(t0.getTime() + n * 24 * 3600 * 1000);
+  const rouge = [r("a", false, "HTTP 500"), r("b", true)];
+  verifier("panne qui dure, six jours après l'alerte : silence", decider(casse.pannes, rouge, j(6), t0.toISOString()).alerte === null);
+  const rappel = decider(casse.pannes, rouge, j(7), t0.toISOString()).alerte;
+  verifier("sept jours après : un rappel, avec le détail et la date de début", rappel?.genre === "rappel" && rappel.texte.includes("HTTP 500") && rappel.texte.includes("20/11/2026"), rappel?.texte ?? "silence");
+  verifier("le rappel suivant attend encore sept jours", decider(casse.pannes, rouge, j(8), j(7).toISOString()).alerte === null);
+  verifier("rien en panne : jamais de rappel", decider({}, [r("a", true)], j(30), t0.toISOString()).alerte === null);
+  verifier("veille passée ce matin : pas d'alerte d'arrêt", !veilleArretee("2026-11-20T05:20:00Z", new Date("2026-11-20T09:00:00Z")));
+  verifier("veille absente ce matin : arrêt signalé dès 9 h", veilleArretee("2026-11-19T05:20:00Z", new Date("2026-11-20T09:00:00Z")) && veilleArretee(null, t0));
 
   const deux = decider(encore.pannes, [r("a", false), r("b", false, "délai")], t1);
   verifier("seconde panne : nouvelle alerte, qui rappelle la première", deux.alerte?.genre === "panne" && deux.alerte.nouvelles.join() === "b" && deux.alerte.enCours.join() === "a");
@@ -82,7 +93,7 @@ if (existsSync(".env.local")) {
     const srcRoute = readFileSync("app/api/cron/veille/route.ts", "utf8");
     verifier("appliquerVeille retire les contrôles hors surveillance de l'état relu", /for \(const id of options\.horsSurveillance \?\? \[\]\) delete precedentes\[id\]/.test(srcAlerte));
     verifier("comptesReels écarte les raccordements de l'autre environnement", /if \(!estConnexionDeCetEnv\(c\.company_number_scheme \?\? null, sandbox\)\)/.test(srcControles));
-    verifier("la route transmet la liste à appliquerVeille", /horsSurveillance \}\)/.test(srcRoute) && /horsSurveillance = reels\.horsSurveillance/.test(srcRoute));
+    verifier("la route transmet la liste à appliquerVeille", /horsSurveillance \}\)/.test(srcRoute) && /horsSurveillance = \[\.\.\.reels\.horsSurveillance, \.\.\.ecarts\.horsSurveillance\]/.test(srcRoute));
   }
 
   // ── 2. La route, en mode essai ──────────────────────────────────────────────
