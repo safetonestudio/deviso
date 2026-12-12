@@ -6,6 +6,7 @@ import { adresseDeTest } from "@/lib/cabinet-resume";
 import { construirePointage, pointagesDus, type FactureAPointer } from "@/lib/pointage-paiement";
 import { EXPEDITEUR_DEVISO } from "@/lib/expediteur";
 import { appUrl } from "@/lib/public-url";
+import { signalerVeilleArretee } from "@/lib/veille/alerte";
 
 // Cron quotidien (9 h) : demande au titulaire si ses factures échues ont été
 // payées. Règles dans `lib/pointage-paiement.ts`. Un seul courriel par
@@ -29,6 +30,10 @@ export async function GET(req: NextRequest) {
   const admin = createAdminClient();
   const maintenant = new Date();
   const base = appUrl().replace(/\/$/, "");
+
+  // La veille de 5 h 15 est-elle bien passée ? (sans rapport avec le pointage :
+  // il faut une autre tâche qu'elle pour s'en apercevoir)
+  if (!seulement) await signalerVeilleArretee(admin, maintenant);
 
   const { erreur, parTitulaire } = await pointagesDus(admin, maintenant, { seulement });
   if (erreur) {

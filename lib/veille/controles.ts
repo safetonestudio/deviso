@@ -143,8 +143,13 @@ async function venteEchue(base: string, c: CompteJetable, emise: string, echeanc
     headers: { cookie: c.cookie, "content-type": "application/json" },
     body: JSON.stringify({ status: "sent" }),
   });
+  const reponse = await s.json().catch(() => null);
   if (s.status !== 200) return `passage de la facture à « envoyée » : HTTP ${s.status}`;
-  return { id, numero: corps.invoice.invoice_number };
+  // Le numéro naît à l'ÉMISSION (01/12/2026) : lu à la création, il est vide, et
+  // la veille a crié « message inattendu » pendant dix jours pour rien.
+  const numero = reponse?.invoice?.invoice_number;
+  if (!numero) return "facture émise sans numéro (art. 242 nonies A de l'annexe II au CGI)";
+  return { id, numero };
 }
 
 async function devisEnvoye(base: string, c: CompteJetable, titre: string): Promise<string | { id: string }> {
